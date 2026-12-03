@@ -1,17 +1,12 @@
 const { MsEdgeTTS, OUTPUT_FORMAT } = require('msedge-tts');
 
 const ALLOWED_VOICES = {
-  male: 'vi-VN-NamMinhNeural',
-  female: 'vi-VN-HoaiMyNeural'
+  male: 'vi-VN-NamMinhNeural'
 };
 
-function resolveVoice(reqBodyOrQuery) {
-  const rawVoice = String(reqBodyOrQuery?.voice || '').trim();
-  const gender = String(reqBodyOrQuery?.gender || 'male').toLowerCase() === 'female' ? 'female' : 'male';
-  if (rawVoice === ALLOWED_VOICES.male || rawVoice === ALLOWED_VOICES.female) {
-    return rawVoice;
-  }
-  return ALLOWED_VOICES[gender];
+function resolveVoice() {
+  // Khoa cung giong Nam Tieng Viet chuan vi-VN-NamMinhNeural
+  return ALLOWED_VOICES.male;
 }
 
 function synthesizeEdgeAudio(text, voiceName) {

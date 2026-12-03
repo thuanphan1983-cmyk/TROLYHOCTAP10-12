@@ -71,6 +71,12 @@
               '• <span class="chalk-yellow">Hàm số nghịch biến (giảm)</span> trên $K$ nếu $\\forall x_1, x_2 \\in K, \\; x_1 < x_2 \\implies f(x_1) > f(x_2)$ <span style="color:#fda4af;">(đồ thị đi xuống $\\searrow$ từ trái sang phải)</span>.',
               '<div class="chalk-conclusion">Nhận xét: Hàm số đồng biến hoặc nghịch biến trên $K$ được gọi chung là hàm số <b>đơn điệu</b> trên $K$.</div>'
             ],
+            lineVoices: [
+              'Chào các em! Hôm nay thầy hướng dẫn Bài 1 Toán 12: Tính đơn điệu và cực trị của hàm số. Trước hết ta vào Mục 1: Tính đơn điệu của hàm số. Định nghĩa: Cho hàm số y bằng f x xác định trên K, trong đó K là khoảng, đoạn hoặc nửa khoảng.',
+              'Hàm số đồng biến trên K nếu với mọi x 1 nhỏ hơn x 2 thuộc K suy ra f x 1 nhỏ hơn f x 2, khi đó đồ thị đi lên từ trái sang phải.',
+              'Hàm số nghịch biến trên K nếu với mọi x 1 nhỏ hơn x 2 thuộc K suy ra f x 1 lớn hơn f x 2, khi đó đồ thị đi xuống từ trái sang phải.',
+              'Nhận xét: Hàm số đồng biến hoặc nghịch biến trên K được gọi chung là hàm số đơn điệu trên K.'
+            ],
             voiceText: 'Chào các em! Hôm nay thầy hướng dẫn các em Bài 1 Toán 12: Tính đơn điệu và cực trị của hàm số. Trước hết ta vào Mục 1: Tính đơn điệu của hàm số. Về định nghĩa: Hàm số y bằng f x đồng biến trên khoảng K nếu mọi x 1 nhỏ hơn x 2 thuộc K suy ra f x 1 nhỏ hơn f x 2, đồ thị đi lên từ trái sang phải. Ngược lại, hàm số nghịch biến trên khoảng K nếu x 1 nhỏ hơn x 2 suy ra f x 1 lớn hơn f x 2, đồ thị đi xuống từ trái sang phải. Nhận xét: Hàm số đồng biến hoặc nghịch biến trên K được gọi chung là hàm số đơn điệu trên K.'
           },
           {
@@ -84,6 +90,12 @@
               '• Nếu $f\'(x) > 0, \\; \\forall x \\in K \\implies f(x)$ đồng biến trên $K$. Nếu $f\'(x) < 0, \\; \\forall x \\in K \\implies f(x)$ nghịch biến trên $K$.',
               '• <span class="chalk-yellow">Định lí mở rộng:</span> Nếu $f\'(x) \\ge 0$ (hoặc $f\'(x) \\le 0$) với mọi $x \\in K$ và dấu bằng chỉ xảy ra tại <b>một số hữu hạn điểm</b> thì $f(x)$ vẫn <b>đồng biến</b> (hoặc <b>nghịch biến</b>) trên $K$.',
               '<div class="chalk-conclusion"><span class="chalk-yellow">Quy trình 4 bước:</span> (1) Tìm TXĐ $D$ $\\to$ (2) Tính $y\'$, giải $y\'=0$ hoặc tìm điểm $y\'$ không xác định $\\to$ (3) Lập Bảng biến thiên $\\to$ (4) Kết luận các khoảng đơn điệu.</div>'
+            ],
+            lineVoices: [
+              'Định lí liên hệ giữa đạo hàm và tính đơn điệu: Giả sử hàm số y bằng f x có đạo hàm trên khoảng K.',
+              'Nếu f phẩy x lớn hơn 0 với mọi x thuộc K thì hàm số đồng biến trên K. Nếu f phẩy x nhỏ hơn 0 với mọi x thuộc K thì hàm số nghịch biến trên K.',
+              'Định lí mở rộng: Nếu f phẩy x lớn hơn hoặc bằng 0, hoặc nhỏ hơn hoặc bằng 0 với mọi x thuộc K và dấu bằng chỉ xảy ra tại một số hữu hạn điểm thì hàm số vẫn đồng biến hoặc nghịch biến trên K.',
+              'Quy trình chuẩn gồm 4 bước: Tìm tập xác định D, tính đạo hàm và giải phương trình đạo hàm bằng 0, lập bảng biến thiên và kết luận các khoảng đơn điệu.'
             ],
             voiceText: 'Để xét tính đơn điệu nhanh bằng công cụ giải tích, ta dùng định lí liên hệ đạo hàm: Nếu f phẩy x lớn hơn 0 trên khoảng K thì hàm số đồng biến; nếu f phẩy x nhỏ hơn 0 thì hàm số nghịch biến. Đặc biệt chú ý định lí mở rộng: Nếu f phẩy x bằng 0 chỉ xảy ra tại hữu hạn điểm rời rạc thì tính đơn điệu trên khoảng K vẫn giữ nguyên. Quy trình chuẩn gồm 4 bước: Tìm tập xác định, tính đạo hàm và giải phương trình đạo hàm bằng 0, lập bảng biến thiên và kết luận.'
           },
@@ -132,6 +144,12 @@
               </div>`,
               '<div class="chalk-conclusion"><span class="chalk-yellow">Kết luận:</span> Hàm số đồng biến trên các khoảng $(-\\infty; 0)$ và $(2; +\\infty)$; nghịch biến trên khoảng $(0; 2)$.</div>'
             ],
+            lineVoices: [
+              'Ví dụ 1: Xét tính đơn điệu của hàm số y bằng x mũ 3 trừ 3 x bình cộng 2. Bước 1: Tập xác định D bằng R.',
+              'Bước 2: Đạo hàm y phẩy bằng 3 x bình trừ 6 x. Giải y phẩy bằng 0 được hai nghiệm x bằng 0 tại đó y bằng 2, và x bằng 2 tại đó y bằng âm 2.',
+              'Lập bảng biến thiên: Do hệ số bậc hai a bằng 3 dương, theo quy tắc trong trái ngoài cùng, y phẩy mang dấu cộng, trừ, cộng; mũi tên đi lên tới 2, xuống âm 2, rồi lên dương vô cực.',
+              'Kết luận: Hàm số đồng biến trên các khoảng âm vô cực đến 0 và 2 đến dương vô cực; nghịch biến trên khoảng 0 đến 2.'
+            ],
             voiceText: 'Chúng ta vào Ví dụ 1: Xét tính đơn điệu của hàm đa thức bậc ba y bằng x mũ 3 trừ 3 x bình cộng 2. Tập xác định D bằng R. Tính đạo hàm y phẩy bằng 3 x bình trừ 6 x, giải y phẩy bằng 0 được hai nghiệm x bằng 0 và x bằng 2. Do tam thức bậc hai có hệ số a bằng 3 dương, áp dụng quy tắc trong trái ngoài cùng, ta có dấu của y phẩy là cộng, trừ, cộng. Vậy kết luận: Hàm số đồng biến trên các khoảng âm vô cùng đến 0 và 2 đến dương vô cùng; nghịch biến trên khoảng 0 đến 2.'
           },
           {
@@ -174,6 +192,12 @@
               </div>`,
               '<div class="chalk-conclusion"><span class="chalk-yellow">Kết luận:</span> Hàm số đồng biến trên các khoảng $(-\\infty; -1)$ <b>và</b> $(-1; +\\infty)$. <span style="color:#fda4af;">(Tuyệt đối không viết đồng biến trên $\\mathbb{R}\\setminus\\{-1\\}$ hay dùng dấu $\\cup$!)</span></div>'
             ],
+            lineVoices: [
+              'Ví dụ 2: Xét tính đơn điệu của hàm phân thức y bằng 2 x trừ 1 chia cho x cộng 1. Bước 1 quan trọng: Điều kiện x cộng 1 khác 0, tức x khác âm 1. Tập xác định D bằng R bỏ đi âm 1.',
+              'Bước 2: Đạo hàm y phẩy bằng 3 chia cho x cộng 1 tất cả bình, luôn dương với mọi x khác âm 1; y phẩy không xác định tại x bằng âm 1.',
+              'Trên bảng biến thiên đặt hai vạch kép song song tại x bằng âm 1. Ở cả hai khoảng đều mang dấu cộng nên đồ thị luôn đi lên trên từng nhánh.',
+              'Kết luận: Hàm số đồng biến trên các khoảng âm vô cực đến âm 1 và âm 1 đến dương vô cực. Tuyệt đối không viết đồng biến trên R hiệu âm 1 hay dùng dấu hợp!'
+            ],
             voiceText: 'Ở Ví dụ 2 với hàm phân thức y bằng 2 x trừ 1 chia cho x cộng 1. Bước đầu tiên bắt buộc tìm điều kiện mẫu khác 0, suy ra tập xác định D bằng R bỏ đi âm 1. Đạo hàm y phẩy bằng 3 chia cho x cộng 1 tất cả bình, luôn dương với mọi x khác âm 1. Trên bảng biến thiên ta đặt hai vạch đứng song song tại x bằng âm 1. Các em ghi nhớ thật kỹ bẫy thi trắc nghiệm: Phải kết luận hàm số đồng biến trên từng khoảng âm vô cùng đến âm 1 và âm 1 đến dương vô cùng. Không được dùng dấu hợp hay ký hiệu tập hợp R hiệu đi âm 1.'
           },
           {
@@ -210,6 +234,10 @@
                 </div>
               </div>`,
               '<div class="chalk-conclusion"><span class="chalk-yellow">Kết luận:</span> Hàm số $y = f(x)$ nghịch biến trên $(-\\infty; -1)$ và <b>đồng biến trên cả khoảng $(-1; +\\infty)$</b> (theo định lí mở rộng tại điểm tiếp xúc $x = 1$).</div>'
+            ],
+            lineVoices: [
+              'Ví dụ 3: Cho hàm số y bằng f x có đồ thị đạo hàm y bằng f phẩy x như hình vẽ. Với x thuộc âm vô cực đến âm 1, đồ thị f phẩy nằm phía dưới trục O x nên f phẩy x âm. Với x thuộc âm 1 đến dương vô cực, đồ thị f phẩy nằm phía trên trục O x và tiếp xúc trục O x duy nhất tại x bằng 1 nên f phẩy x lớn hơn hoặc bằng 0.',
+              'Kết luận: Hàm số y bằng f x nghịch biến trên âm vô cực đến âm 1 và đồng biến trên cả khoảng âm 1 đến dương vô cực theo định lí mở rộng tại điểm tiếp xúc x bằng 1.'
             ],
             voiceText: 'Sang Ví dụ 3 nâng cao hơn một chút: Khi đề cho đồ thị của đạo hàm f phẩy x, các em nhìn phần đồ thị nằm phía trên hay dưới trục hoành Ox. Với x nhỏ hơn âm 1, đường cong nằm dưới Ox nên f phẩy âm, hàm số nghịch biến trên âm vô cùng đến âm 1. Với x lớn hơn âm 1, đường cong nằm hoàn toàn phía trên Ox và chỉ chạm tiếp xúc trục Ox tại đúng một điểm x bằng 1. Theo định lí mở rộng dấu bằng tại hữu hạn điểm, hàm số đồng biến gộp thành trọn khoảng từ âm 1 đến dương vô cùng.'
           }
@@ -322,6 +350,12 @@
               '• Nếu $f(x) > f(x_0), \\forall x \\in (a; b)\\setminus\\{x_0\\}$ $\\implies$ $x_0$ là <span class="chalk-yellow">điểm cực tiểu</span>, $f(x_0)$ là <span class="chalk-yellow">giá trị cực tiểu</span> ($y_{\\text{CT}}$).',
               '<div class="chalk-conclusion"><span class="chalk-yellow">Phân biệt chuẩn đề thi:</span> (1) <b>Điểm cực trị của hàm số</b> là $x_0$; (2) <b>Giá trị cực trị (hoặc cực trị)</b> là $y_0 = f(x_0)$; (3) <b>Điểm cực trị của đồ thị</b> là cặp tọa độ $M(x_0; y_0)$.</div>'
             ],
+            lineVoices: [
+              'Chào mừng các em sang Mục 2: Cực trị của hàm số. Trước hết xét định nghĩa cho hàm số y bằng f x xác định trên tập D và x 0 thuộc khoảng a b là tập con của D.',
+              'Nếu f x nhỏ hơn f x 0 với mọi x thuộc khoảng a b bỏ đi x 0 thì x 0 là điểm cực đại, và f x 0 là giá trị cực đại y cực đại.',
+              'Nếu f x lớn hơn f x 0 với mọi x thuộc khoảng a b bỏ đi x 0 thì x 0 là điểm cực tiểu, và f x 0 là giá trị cực tiểu y cực tiểu.',
+              'Các em phân biệt chuẩn 3 thuật ngữ thường ra bẫy đề thi: Điểm cực trị của hàm số là x 0; Giá trị cực trị là y 0; còn Điểm cực trị của đồ thị là cặp tọa độ M mở ngoặc x 0 chấm phẩy y 0.'
+            ],
             voiceText: 'Chào mừng các em bước sang Mục 2: Cực trị của hàm số. Trước hết, cần phân biệt cực đại và cực tiểu là tính chất địa phương xung quanh điểm x 0: điểm cực đại có giá trị lớn nhất trong một lân cận nhỏ, giống như đỉnh ngọn đồi; điểm cực tiểu giống như đáy thung lũng. Các em tuyệt đối đừng nhầm 3 thuật ngữ thường ra bẫy: Điểm cực trị của hàm số hỏi x 0; Giá trị cực trị hỏi y 0; còn Điểm cực trị của đồ thị hàm số hỏi cả cặp tọa độ M mở ngoặc x 0 chấm phẩy y 0.'
           },
           {
@@ -334,6 +368,11 @@
               '• <span class="chalk-yellow">Điều kiện cần (Định lí Fermat):</span> Nếu hàm số đạt cực trị tại $x_0$ và có đạo hàm tại $x_0$ thì $f\'(x_0) = 0$. (Chú ý: chiều ngược lại có thể sai nếu $f\'(x)$ không đổi dấu khi qua $x_0$).',
               '• <span class="chalk-yellow">Dấu hiệu 1 (Qua BBT):</span> Hàm số liên tục tại $x_0$, $f\'(x)$ <b>đổi dấu</b> khi đi qua $x_0$ (kể cả khi $f\'(x_0)$ không xác định):<br/>&nbsp;&nbsp;&nbsp;+ Đổi dấu $(+) \\to (-)$ $\\implies$ $x_0$ là <b>điểm cực đại</b>.<br/>&nbsp;&nbsp;&nbsp;+ Đổi dấu $(-) \\to (+)$ $\\implies$ $x_0$ là <b>điểm cực tiểu</b>.',
               '<div class="chalk-conclusion"><span class="chalk-yellow">Dấu hiệu 2 (Đạo hàm cấp 2):</span> Nếu $f\'(x_0) = 0$ và $f\'\'(x_0) < 0 \\implies$ Cực đại; nếu $f\'\'(x_0) > 0 \\implies$ Cực tiểu.</div>'
+            ],
+            lineVoices: [
+              'Điều kiện cần theo định lí Phéc ma: Nếu hàm số đạt cực trị tại x 0 và có đạo hàm tại x 0 thì f phẩy x 0 bằng 0. Lưu ý chiều ngược lại có thể sai nếu f phẩy không đổi dấu khi qua x 0.',
+              'Dấu hiệu 1 qua bảng biến thiên: Hàm số liên tục tại x 0, f phẩy x đổi dấu khi đi qua x 0, kể cả khi đạo hàm không xác định. Đổi dấu dương sang âm suy ra cực đại; đổi dấu âm sang dương suy ra cực tiểu.',
+              'Dấu hiệu 2 dùng đạo hàm cấp hai: Nếu f phẩy x 0 bằng 0 và f hai phẩy x 0 âm thì đạt cực đại; nếu f hai phẩy x 0 dương thì đạt cực tiểu.'
             ],
             voiceText: 'Để tìm điểm cực trị, ta dựa vào dấu hiệu đổi dấu của đạo hàm f phẩy x khi đi qua điểm x 0. Cụ thể, nếu hàm số liên tục tại x 0 và f phẩy x đổi dấu từ dương sang âm, ta có một điểm cực đại; ngược lại đổi dấu từ âm sang dương, ta có điểm cực tiểu. Thầy lưu ý: hàm số vẫn có thể đạt cực trị tại điểm đạo hàm không xác định miễn là hàm số liên tục và f phẩy đổi dấu qua điểm đó. Ngoài ra, ta cũng có quy tắc hai dùng đạo hàm cấp hai: f hai phẩy âm là cực đại, f hai phẩy dương là cực tiểu.'
           },
@@ -381,6 +420,12 @@
                 </table>
               </div>`,
               '<div class="chalk-conclusion"><span class="chalk-yellow">Kết luận:</span> Hàm số đạt <b>cực đại</b> tại $x_{\\text{CĐ}} = -1$ ($y_{\\text{CĐ}} = 4$); đạt <b>cực tiểu</b> tại $x_{\\text{CT}} = 1$ ($y_{\\text{CT}} = 0$).</div>'
+            ],
+            lineVoices: [
+              'Ví dụ 1: Tìm cực trị của hàm số y bằng x mũ 3 trừ 3 x cộng 2. Tập xác định D bằng R, đạo hàm y phẩy bằng 3 x bình trừ 3.',
+              'Giải y phẩy bằng 0 được x bằng âm 1 tại đó y bằng 4, hoặc x bằng 1 tại đó y bằng 0.',
+              'Trên bảng biến thiên, y phẩy mang dấu cộng, trừ, cộng; qua x bằng âm 1 đổi dấu dương sang âm, qua x bằng 1 đổi dấu âm sang dương.',
+              'Kết luận: Hàm số đạt cực đại tại x bằng âm 1 với giá trị cực đại bằng 4; đạt cực tiểu tại x bằng 1 với giá trị cực tiểu bằng 0.'
             ],
             voiceText: 'Ta xét Ví dụ 1 cho hàm bậc ba y bằng x mũ 3 trừ 3 x cộng 2. Tính đạo hàm y phẩy bằng 3 x bình trừ 3, giải y phẩy bằng 0 được x bằng âm 1 và x bằng 1. Lập bảng biến thiên: Tại x bằng âm 1, đạo hàm đổi dấu từ dương sang âm, mũi tên đi lên rồi đi xuống tạo thành đỉnh, nên hàm số đạt cực đại tại x bằng âm 1 với giá trị cực đại là 4. Tại x bằng 1, đạo hàm đổi dấu từ âm sang dương tạo thành đáy, nên hàm số đạt cực tiểu tại x bằng 1 với giá trị cực tiểu bằng 0.'
           },
@@ -436,6 +481,12 @@
               </div>`,
               '<div class="chalk-conclusion"><span class="chalk-yellow">Kết luận:</span> $x_{\\text{CĐ}} = -1 \\; (y_{\\text{CĐ}} = -2)$ và $x_{\\text{CT}} = 1 \\; (y_{\\text{CT}} = 2)$. <span style="color:#f472b6;">Chú ý: Ở bài này giá trị cực đại $(-2)$ lại nhỏ hơn giá trị cực tiểu $(2)$!</span></div>'
             ],
+            lineVoices: [
+              'Ví dụ 2: Tìm cực trị của hàm số y bằng x cộng 1 phần x. Điều kiện x khác 0, tập xác định D bằng R bỏ đi 0, đạo hàm y phẩy bằng x bình trừ 1 chia x bình.',
+              'Giải y phẩy bằng 0 được x bằng âm 1, y bằng âm 2; hoặc x bằng 1, y bằng 2. Tại x bằng 0 dùng vạch kép không xác định.',
+              'Bảng biến thiên: Đạo hàm đổi dấu dương sang âm qua x bằng âm 1, và đổi dấu âm sang dương qua x bằng 1.',
+              'Kết luận: x cực đại bằng âm 1 có y cực đại bằng âm 2, và x cực tiểu bằng 1 có y cực tiểu bằng 2. Chú ý ở bài này giá trị cực đại âm 2 lại nhỏ hơn giá trị cực tiểu là 2!'
+            ],
             voiceText: 'Ví dụ 2 rất thú vị với hàm số y bằng x cộng 1 phần x, điều kiện x khác 0. Đạo hàm y phẩy bằng x bình trừ 1 chia x bình, bằng 0 tại x bằng âm 1 và x bằng 1. Trên bảng biến thiên ta đặt hai vạch kép tại x bằng 0. Tại x bằng âm 1, đạo hàm đổi dấu dương sang âm nên đạt cực đại với giá trị bằng âm 2. Tại x bằng 1, đạo hàm đổi dấu âm sang dương nên đạt cực tiểu với giá trị bằng 2. Qua ví dụ này các em thấy rõ: Giá trị cực đại không nhất thiết phải lớn hơn giá trị cực tiểu.'
           },
           {
@@ -476,6 +527,12 @@
               </div>`,
               '• Qua $x = 2$ (nghiệm bội chẵn), $f\'(x)$ <b>không đổi dấu</b> (đều mang dấu $-$) $\\implies$ $x = 2$ <b>không</b> phải cực trị.',
               '<div class="chalk-conclusion"><span class="chalk-yellow">Kết luận:</span> Đạo hàm chỉ đổi dấu qua $x = -1$ (cực đại) và $x = 4$ (cực tiểu) $\\implies$ Hàm số có đúng <b>2 điểm cực trị</b>.</div>'
+            ],
+            lineVoices: [
+              'Ví dụ 3: Hàm số y bằng f x liên tục trên R có f phẩy x bằng x cộng 1 nhân x trừ 2 bình phương nhân x trừ 4. Giải f phẩy x bằng 0 có x bằng âm 1 bội lẻ, x bằng 2 bội 2 chẵn, x bằng 4 bội lẻ.',
+              'Trên bảng xét dấu f phẩy x, các dấu lần lượt là cộng, trừ, trừ, cộng.',
+              'Qua x bằng 2 là nghiệm bội chẵn nên f phẩy x không đổi dấu, giữ nguyên dấu trừ, do đó x bằng 2 không phải cực trị.',
+              'Kết luận: Đạo hàm chỉ đổi dấu qua x bằng âm 1 là cực đại và x bằng 4 là cực tiểu, suy ra hàm số có đúng 2 điểm cực trị.'
             ],
             voiceText: 'Ở Ví dụ 3, dạng toán đếm số điểm cực trị cực hay xuất hiện trong đề thi: Cho f phẩy x bằng x cộng 1 nhân x trừ 2 tất cả bình nhân x trừ 4. Giải f phẩy x bằng 0 có 3 nghiệm là âm 1, 2 và 4. Nhưng nhân tử x trừ 2 mũ 2 là nghiệm bội chẵn nên đạo hàm giữ nguyên dấu âm khi đi qua x bằng 2, không đổi dấu thì không có cực trị. Chỉ có 2 nghiệm bội lẻ x bằng âm 1 và x bằng 4 làm f phẩy đổi dấu. Kết luận hàm số có đúng 2 điểm cực trị.'
           }

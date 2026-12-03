@@ -1,8 +1,8 @@
 /**
  * vietnameseTTS.js
- * Bo doc Tieng Viet giong Nam (Thay giao) / Nu (Co giao) qua HTML5 <audio> va Cloud TTS,
- * kem bo loc Web Speech API nghiem ngat chi cho phep giong vi-VN (tuyet doi khong doc tieng Anh)
- * va bo phien am ky hieu Toan hoc / LaTeX sang Tieng Viet thuan tuy.
+ * Bo doc Tieng Viet CHI DUNG GIONG NAM (Thay giao - vi-VN-NamMinhNeural) qua HTML5 <audio> va Cloud TTS,
+ * toc do mac dinh 0.9x cham rai de nghe, kem bo loc Web Speech API nghiem ngat chi cho phep giong vi-VN
+ * (tuyet doi khong doc tieng Anh) va bo phien am ky hieu Toan hoc / LaTeX sang Tieng Viet thuan tuy.
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) {
@@ -13,6 +13,8 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function (root) {
   'use strict';
 
+  var DEFAULT_RATE = 0.9;
+
   var VOICE_PROFILES = {
     male: {
       id: 'male',
@@ -21,14 +23,6 @@
       edgeVoice: 'vi-VN-NamMinhNeural',
       fptVoice: 'leminh', // leminh (Nam mien Trung) / minhquang (Nam mien Bac)
       fptFallbackVoice: 'minhquang'
-    },
-    female: {
-      id: 'female',
-      label: 'Giọng Cô Giáo (Nữ)',
-      shortLabel: 'Cô (Nữ)',
-      edgeVoice: 'vi-VN-HoaiMyNeural',
-      fptVoice: 'banmai',
-      fptFallbackVoice: 'linhsan'
     }
   };
 
@@ -39,7 +33,7 @@
   var audioCache = new Map(); // cacheKey -> objectUrl | remoteUrl
   var state = {
     gender: 'male',
-    rate: 1,
+    rate: DEFAULT_RATE,
     muted: false,
     isSpeaking: false,
     isPaused: false,
@@ -49,13 +43,10 @@
     lastRequest: null
   };
 
-  // Load saved gender safely
+  // Khoa cung giong Nam duy nhat
   try {
     if (root && root.localStorage) {
-      var savedGender = root.localStorage.getItem(STORAGE_GENDER_KEY);
-      if (savedGender === 'male' || savedGender === 'female') {
-        state.gender = savedGender;
-      }
+      root.localStorage.setItem(STORAGE_GENDER_KEY, 'male');
     }
   } catch (e) {}
 
@@ -362,7 +353,7 @@
     return false;
   }
 
-  function scoreVietnameseVoice(voice, gender) {
+  function scoreVietnameseVoice(voice) {
     var name = String(voice.name || '').toLowerCase();
     var lang = String(voice.lang || '').toLowerCase();
     var score = 0;
@@ -372,33 +363,26 @@
       score += 25;
     }
 
-    if (gender === 'female') {
-      if (name.indexOf('hoaimy') !== -1) score += 120;
-      if (name.indexOf('banmai') !== -1) score += 110;
-      if (name.indexOf('linh') !== -1 || name.indexOf('mai') !== -1 || name.indexOf('lan') !== -1) score += 80;
-      if (name.indexOf('female') !== -1 || name.indexOf('nữ') !== -1 || name.indexOf('nu') !== -1) score += 70;
-      if (name.indexOf('namminh') !== -1 || /\bmale\b/.test(name)) score -= 30;
-    } else {
-      // Mac dinh: uu tien giong Nam Tieng Viet
-      if (name.indexOf('namminh') !== -1) score += 130;
-      if (name.indexOf('minhquang') !== -1 || name.indexOf('leminh') !== -1) score += 115;
-      if (/\ban\b/.test(name) || name.indexOf('microsoft an') !== -1) score += 95;
-      if (/\bminh\b/.test(name)) score += 90;
-      if (/\bmale\b/.test(name) || /\bnam\b/.test(name)) score += 75;
-      if (name.indexOf('hoaimy') !== -1 || /\bfemale\b/.test(name) || name.indexOf('nữ') !== -1) score -= 25;
+    // Khoa cung uu tien tuyet doi giong Nam Tieng Viet
+    if (name.indexOf('namminh') !== -1) score += 130;
+    if (name.indexOf('minhquang') !== -1 || name.indexOf('leminh') !== -1) score += 115;
+    if (/\ban\b/.test(name) || name.indexOf('microsoft an') !== -1) score += 95;
+    if (/\bminh\b/.test(name)) score += 90;
+    if (/\bmale\b/.test(name) || /\bnam\b/.test(name)) score += 75;
+    if (name.indexOf('hoaimy') !== -1 || name.indexOf('banmai') !== -1 || /\bfemale\b/.test(name) || name.indexOf('nữ') !== -1) {
+      score -= 40;
     }
 
     return score;
   }
 
-  function pickStrictVietnameseWebVoice(voicesList, gender) {
+  function pickStrictVietnameseWebVoice(voicesList) {
     var list = Array.isArray(voicesList) ? voicesList : [];
     var viVoices = list.filter(isVietnameseVoice);
     if (!viVoices.length) return null;
 
-    var targetGender = gender === 'female' ? 'female' : 'male';
     viVoices.sort(function (a, b) {
-      return scoreVietnameseVoice(b, targetGender) - scoreVietnameseVoice(a, targetGender);
+      return scoreVietnameseVoice(b) - scoreVietnameseVoice(a);
     });
     return viVoices[0];
   }
@@ -723,7 +707,7 @@
       utt.voice = viVoice;
       utt.lang = viVoice.lang || 'vi-VN';
       utt.rate = clampRate(state.rate);
-      utt.pitch = gender === 'male' ? 0.96 : 1.05;
+      utt.pitch = 0.95;
 
       var settled = false;
       var myCancel = null;
@@ -811,15 +795,14 @@
     }
   }
 
-  function setGender(newGender) {
-    var normalized = newGender === 'female' ? 'female' : 'male';
-    state.gender = normalized;
+  function setGender() {
+    state.gender = 'male';
     try {
       if (root && root.localStorage) {
-        root.localStorage.setItem(STORAGE_GENDER_KEY, normalized);
+        root.localStorage.setItem(STORAGE_GENDER_KEY, 'male');
       }
     } catch (e) {}
-    return normalized;
+    return 'male';
   }
 
   function setMuted(isMuted) {
@@ -835,8 +818,8 @@
   }
 
   /**
-   * Phat giong giang Tieng Viet voi pipeline:
-   *   FPT.AI (neu co key) -> /api/tts (Microsoft Edge Neural vi-VN-NamMinhNeural / vi-VN-HoaiMyNeural)
+   * Phat giong giang Tieng Viet CHI DUNG GIONG NAM voi pipeline:
+   *   FPT.AI (neu co key) -> /api/tts (Microsoft Edge Neural vi-VN-NamMinhNeural)
    *   -> Google Translate TTS (HTML5 <audio> tl=vi) -> Web Speech vi-VN nghiem ngat (NO English)
    */
   async function speak(rawText, options) {
@@ -846,7 +829,8 @@
     // Stop previous audio without bumping token again
     abortCurrentMedia();
 
-    var gender = opts.gender === 'female' ? 'female' : (opts.gender === 'male' ? 'male' : state.gender);
+    var gender = 'male';
+    state.gender = 'male';
     if (typeof opts.rate === 'number') state.rate = clampRate(opts.rate);
 
     state.lastRequest = { rawText: rawText, options: opts };

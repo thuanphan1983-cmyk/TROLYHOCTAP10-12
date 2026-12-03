@@ -4,9 +4,9 @@
  *
  * Hỗ trợ:
  * - Bảng xanh (#1a3c2f), phấn vàng (#fde047), phấn trắng (#f8fafc), hộp ghi chú phấn hồng (#f472b6)
- * - Font viết tay Patrick Hand / Mali + KaTeX sắc nét
- * - Nhân vật Giáo viên tách nền (cấu hình dễ dàng qua window.TEACHER_AVATAR_URL)
- * - Giọng đọc Web Speech API tiếng Việt (vi-VN) đồng bộ từng dòng viết bảng
+ * - Font chữ chuẩn dễ đọc + KaTeX sắc nét
+ * - Hình ảnh thật Giáo viên tách nền (teacher_idle.png / teacher_speaking.png), đứng vững cố định
+ * - Giọng đọc Nam chuẩn sư phạm (vi-VN-NamMinhNeural) tốc độ 0.9x, đồng bộ hiện chữ từng câu/cụm khớp tiếng
  * - Chu trình sư phạm khép kín 4 giai đoạn:
  *   1. LECTURE (Lý thuyết + 3 Ví dụ)
  *   2. ASK_PAUSE ("Em có cần hỏi gì không?" -> 0ms Q&A hoặc Gemini SSE Streaming -> quay lại luồng)
@@ -62,12 +62,8 @@
     style.id = 'interactive-chalkboard-styles';
     style.textContent = `
       @keyframes chalkFadeSlide {
-        from { opacity: 0; transform: translateY(8px); }
+        from { opacity: 0; transform: translateY(6px); }
         to { opacity: 1; transform: translateY(0); }
-      }
-      @keyframes chalkTeacherSpeak {
-        0%, 100% { transform: scaleY(1); }
-        50% { transform: scaleY(1.005); }
       }
       @keyframes chalkWaveBar {
         0%, 100% { height: 5px; }
@@ -89,7 +85,7 @@
         min-height: 0;
         overflow-y: auto;
         overflow-x: hidden;
-        padding: 14px 14px 232px 14px;
+        padding: 14px 14px 270px 14px;
         box-sizing: border-box;
         word-wrap: break-word;
       }
@@ -104,7 +100,7 @@
         bottom: 0;
         right: 0;
         width: 100%;
-        height: 230px;
+        height: 275px;
         pointer-events: none;
         user-select: none;
         display: flex;
@@ -118,16 +114,15 @@
         position: absolute;
         bottom: 0;
         right: 8px;
-        height: 215px;
-        max-height: 230px;
+        height: 255px;
+        max-height: 275px;
         width: auto;
-        max-width: calc(100% - 16px);
+        max-width: calc(100% - 12px);
         object-fit: contain;
         object-position: bottom right;
         pointer-events: none;
         user-select: none;
         filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.48));
-        transform-origin: bottom center;
       }
       /* Man hinh ngang / tablet: Trai 70% - Phai 30% */
       @media (min-width: 640px) and (max-width: 1023px), (orientation: landscape) and (max-width: 1023px) {
@@ -153,12 +148,12 @@
           align-self: stretch;
         }
         .chalk-teacher-real-img {
-          height: 83%;
-          min-height: 220px;
-          max-height: 400px;
+          height: 92%;
+          min-height: min(260px, 88%);
+          max-height: 470px;
         }
       }
-      /* May tinh: Trai 74% - Phai 26%, chieu cao thay 80% - 85% (~360px - 420px) */
+      /* May tinh: Trai 74% - Phai 26%, hinh thay lon them ~17% (420px - 495px) */
       @media (min-width: 1024px) {
         .chalk-stage-split {
           flex-direction: row;
@@ -182,28 +177,28 @@
           align-self: stretch;
         }
         .chalk-teacher-real-img {
-          height: 84%;
-          min-height: min(360px, 82%);
-          max-height: 420px;
+          height: 94%;
+          min-height: min(420px, 90%);
+          max-height: 495px;
         }
       }
-      /* Toan man hinh (isFullscreen === true): hinh anh thay cao 85% - 90% (60vh - 72vh) */
+      /* Toan man hinh (isFullscreen === true): hinh anh thay cao them ~17% (70vh - 84vh) */
       #cb-player-shell.cb-is-fullscreen .chalk-teacher-real-img,
       #cb-player-shell:fullscreen .chalk-teacher-real-img {
-        height: 88%;
-        min-height: 60vh;
-        max-height: 72vh;
+        height: 96%;
+        min-height: 70vh;
+        max-height: 84vh;
       }
       @media (max-width: 639px) and (orientation: portrait) {
         #cb-player-shell.cb-is-fullscreen .chalk-teacher-real-img,
         #cb-player-shell:fullscreen .chalk-teacher-real-img {
-          height: 220px;
-          min-height: 200px;
-          max-height: 230px;
+          height: 260px;
+          min-height: 240px;
+          max-height: 275px;
         }
       }
       #modal-chalkboard-lecture {
-        font-family: 'Patrick Hand', 'Mali', 'Segoe UI', cursive, sans-serif;
+        font-family: 'Be Vietnam Pro', 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
       }
       #modal-chalkboard-lecture .katex,
       #modal-chalkboard-lecture .katex * {
@@ -258,17 +253,6 @@
       .chalk-line-reveal {
         animation: chalkFadeSlide 0.32s ease-out both;
       }
-      .chalk-teacher-speaking {
-        animation: chalkTeacherSpeak 0.9s ease-in-out infinite;
-      }
-      .chalk-wave-bar {
-        width: 3px;
-        border-radius: 99px;
-        background: #4ade80;
-        animation: chalkWaveBar 0.65s ease-in-out infinite;
-      }
-      .chalk-wave-bar:nth-child(2) { animation-delay: 0.15s; }
-      .chalk-wave-bar:nth-child(3) { animation-delay: 0.3s; }
 
       /* BẢNG BIẾN THIÊN & XÉT DẤU CHUẨN SGK (CHỈ 1 VẠCH DỌC PHÂN CÁCH CỘT TIÊU ĐỀ, 0 LƯỚI DỌC) */
       .chalk-bbt-wrap {
@@ -388,6 +372,8 @@
     return pool[Math.floor(Math.random() * pool.length)];
   }
 
+  const DEFAULT_SPEED = 0.9;
+
   const state = {
     isOpen: false,
     isFullscreen: false,
@@ -396,14 +382,13 @@
     sectionIndex: 0,
     stage: 'LECTURE', // 'LECTURE' | 'ASK_PAUSE' | 'QUIZ' | 'SECTION_COMPLETE'
     stepIndex: 0,
+    segmentIndex: 0,
     revealedLines: 0,
     isPlaying: false,
     isSpeaking: false,
     isMuted: false,
-    speed: 1.0,
-    voiceGender: (root.VietnameseTTS && typeof root.VietnameseTTS.getState === 'function')
-      ? root.VietnameseTTS.getState().gender
-      : 'male',
+    speed: DEFAULT_SPEED,
+    voiceGender: 'male',
     missingVoiceMessage: '',
     activeAudioProvider: null,
     // Quiz Socratic 3-attempt state
@@ -499,7 +484,7 @@
     const voices = root.speechSynthesis.getVoices() || [];
     if (!voices.length) return null;
     if (root.VietnameseTTS && typeof root.VietnameseTTS.pickStrictVietnameseWebVoice === 'function') {
-      return root.VietnameseTTS.pickStrictVietnameseWebVoice(voices, state.voiceGender);
+      return root.VietnameseTTS.pickStrictVietnameseWebVoice(voices, 'male');
     }
     return (
       voices.find((v) => v.lang && /^vi([-_]|$)/i.test(v.lang) && /nam\s*minh|minhquang|leminh|\ban\b|\bminh\b|male/i.test(v.name || '')) ||
@@ -510,8 +495,8 @@
 
   function estimateSpeechDurationMs(text, rate) {
     const words = String(text || '').trim().split(/\s+/).filter(Boolean).length;
-    const msPerWord = 390 / (rate || 1);
-    return Math.max(2600, Math.round(words * msPerWord));
+    const msPerWord = 420 / (rate || DEFAULT_SPEED);
+    return Math.max(2400, Math.round(words * msPerWord));
   }
 
   function updateVoiceToastUI() {
@@ -629,7 +614,7 @@
 
       root.VietnameseTTS.speak(speechText, {
         alreadyVietnameseSpeech: true,
-        gender: state.voiceGender,
+        gender: 'male',
         rate: state.speed,
         onStart: () => {
           if (state.activeSpeechToken !== myToken) return;
@@ -674,8 +659,8 @@
       const utter = new SpeechSynthesisUtterance(speechText);
       utter.lang = vnVoice.lang || 'vi-VN';
       utter.voice = vnVoice;
-      utter.rate = state.speed || 1.0;
-      utter.pitch = state.voiceGender === 'male' ? 0.96 : 1.04;
+      utter.rate = state.speed || DEFAULT_SPEED;
+      utter.pitch = 0.95;
 
       state.currentUtterance = utter;
 
@@ -837,18 +822,16 @@
               <span class="hidden sm:inline">Sau</span> <i class="fa-solid fa-forward-step"></i>
             </button>
 
-            <!-- Speed 0.75x, 1x, 1.25x -->
+            <!-- Speed 0.75x, 0.9x (mac dinh), 1x, 1.25x -->
             <div id="cb-speed-group" class="flex items-center gap-0.5 bg-slate-900 border border-slate-700 rounded-lg p-0.5 ml-1">
               <button type="button" data-speed="0.75" onclick="window.cbSetSpeed(0.75)" class="cb-speed-btn px-2 py-1 rounded-md font-bold cursor-pointer transition">0.75x</button>
+              <button type="button" data-speed="0.9" onclick="window.cbSetSpeed(0.9)" class="cb-speed-btn px-2 py-1 rounded-md font-bold cursor-pointer transition">0.9x</button>
               <button type="button" data-speed="1" onclick="window.cbSetSpeed(1)" class="cb-speed-btn px-2 py-1 rounded-md font-bold cursor-pointer transition">1x</button>
               <button type="button" data-speed="1.25" onclick="window.cbSetSpeed(1.25)" class="cb-speed-btn px-2 py-1 rounded-md font-bold cursor-pointer transition">1.25x</button>
             </div>
 
-            <!-- Voice selector: Thay (Nam - Mac dinh) / Co (Nu) -->
-            <div id="cb-voice-group" class="flex items-center gap-0.5 bg-slate-900 border border-slate-700 rounded-lg p-0.5 ml-1" title="Chọn giọng giảng Tiếng Việt">
-              <button type="button" data-voice="male" onclick="window.cbSetVoiceGender('male')" class="cb-voice-btn px-2 py-1 rounded-md font-bold cursor-pointer transition whitespace-nowrap" title="Giọng Thầy Giáo (Nam - Chuẩn sư phạm)">👨‍🏫 Thầy (Nam)</button>
-              <button type="button" data-voice="female" onclick="window.cbSetVoiceGender('female')" class="cb-voice-btn px-2 py-1 rounded-md font-bold cursor-pointer transition whitespace-nowrap" title="Giọng Cô Giáo (Nữ - Truyền cảm)">👩‍🏫 Cô (Nữ)</button>
-            </div>
+            <!-- Chi dung duy nhat Giong Nam chuan su pham -->
+            <span id="cb-voice-badge" class="px-2.5 py-1 rounded-lg bg-slate-900 border border-slate-700 text-emerald-300 font-bold whitespace-nowrap" title="Giọng Thầy Giáo (Nam - vi-VN-NamMinhNeural)">👨‍🏫 Giọng Thầy (Nam)</span>
 
             <!-- Mute / Unmute -->
             <button type="button" id="cb-btn-mute" onclick="window.cbToggleMute()" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300 font-bold cursor-pointer transition border border-emerald-600/60 flex items-center gap-1.5 whitespace-nowrap" title="Bật / Tắt tiếng">
@@ -880,7 +863,6 @@
         };
       }
       if (state.isSpeaking && !state.isMuted) {
-        img.classList.add('chalk-teacher-speaking');
         if (!state.mouthTimerId) {
           state.mouthFrameOpen = true;
           img.src = TEACHER_SPEAKING_SRC;
@@ -888,7 +870,6 @@
             if (!state.isSpeaking || state.isMuted || !state.isOpen) {
               stopMouthLipSync();
               img.src = TEACHER_IDLE_SRC;
-              img.classList.remove('chalk-teacher-speaking');
               return;
             }
             state.mouthFrameOpen = !state.mouthFrameOpen;
@@ -897,7 +878,6 @@
         }
       } else {
         stopMouthLipSync();
-        img.classList.remove('chalk-teacher-speaking');
         if (img.getAttribute('src') !== TEACHER_IDLE_SRC) {
           img.src = TEACHER_IDLE_SRC;
         }
@@ -933,14 +913,6 @@
       btn.className = active
         ? 'cb-speed-btn px-2 py-1 rounded-md font-black cursor-pointer transition bg-amber-400 text-slate-950'
         : 'cb-speed-btn px-2 py-1 rounded-md font-bold cursor-pointer transition text-slate-300 hover:bg-slate-800';
-    });
-
-    doc.querySelectorAll('.cb-voice-btn').forEach((btn) => {
-      const v = btn.getAttribute('data-voice');
-      const active = v === state.voiceGender;
-      btn.className = active
-        ? 'cb-voice-btn px-2 py-1 rounded-md font-black cursor-pointer transition whitespace-nowrap bg-emerald-500 text-slate-950'
-        : 'cb-voice-btn px-2 py-1 rounded-md font-bold cursor-pointer transition whitespace-nowrap text-slate-300 hover:bg-slate-800';
     });
 
     const sec = getCurrentSection();
@@ -994,7 +966,9 @@
     const linesWrap = doc.getElementById('cb-lecture-lines');
     if (!step || !linesWrap) return;
 
-    const showCount = Math.max(1, Math.min(step.lines.length, state.revealedLines || step.lines.length));
+    const showCount = state.revealedLines > 0
+      ? Math.min(step.lines.length, state.revealedLines)
+      : step.lines.length;
     const existingCount = linesWrap.children.length;
 
     for (let i = existingCount; i < showCount; i++) {
@@ -1003,6 +977,13 @@
       div.innerHTML = step.lines[i];
       linesWrap.appendChild(div);
       renderMathInContainer(div);
+    }
+
+    if (showCount > existingCount && showCount > 1) {
+      const boardEl = doc.getElementById('cb-main-board');
+      if (boardEl) {
+        try { boardEl.scrollTop = boardEl.scrollHeight; } catch (e) {}
+      }
     }
   }
 
@@ -1272,9 +1253,78 @@
   }
 
   // =========================================================================
-  // 5. CHUYỂN TRẠNG THÁI & ĐIỀU KHIỂN LUỒNG GIẢNG DẠY
+  // 5. CHUYỂN TRẠNG THÁI & ĐIỀU KHIỂN LUỒNG GIẢNG DẠY THEO TỪNG CỤM CÂU
   // =========================================================================
-  function startLectureStep(idx, autoSpeak) {
+  function getStepSegmentVoices(step) {
+    if (!step || !Array.isArray(step.lines) || !step.lines.length) return [];
+    if (Array.isArray(step.lineVoices) && step.lineVoices.length === step.lines.length) {
+      return step.lineVoices;
+    }
+    if (Array.isArray(step.segments) && step.segments.length === step.lines.length) {
+      return step.segments.map((sg) => (sg && sg.voice) ? sg.voice : '');
+    }
+    const total = step.lines.length;
+    const rawVoice = String(step.voiceText || '').trim();
+    if (!rawVoice) {
+      return step.lines.map((ln) => String(ln || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim());
+    }
+    const sentences = rawVoice.split(/(?<=[.!?])\s+/).map((s) => s.trim()).filter(Boolean);
+    if (sentences.length <= 1 || total === 1) {
+      const out = new Array(total).fill('');
+      out[0] = rawVoice;
+      return out;
+    }
+    const buckets = Array.from({ length: total }, () => []);
+    for (let i = 0; i < sentences.length; i++) {
+      const targetIdx = Math.min(total - 1, Math.floor((i * total) / sentences.length));
+      buckets[targetIdx].push(sentences[i]);
+    }
+    return buckets.map((b, i) => b.join(' ').trim() || String(step.lines[i] || '').replace(/<[^>]+>/g, ' ').trim());
+  }
+
+  function playLectureSegment(idx, segIdx) {
+    const sec = getCurrentSection();
+    if (!sec || !state.isOpen || !state.isPlaying || state.stage !== 'LECTURE' || state.stepIndex !== idx) return;
+    const step = sec.lectureSteps[idx];
+    if (!step) return;
+
+    const totalSegments = (step.lines && step.lines.length) ? step.lines.length : 1;
+    if (segIdx >= totalSegments) {
+      startLectureStep(idx + 1, true);
+      return;
+    }
+
+    state.segmentIndex = segIdx;
+    state.revealedLines = segIdx + 1;
+    renderChalkboardLinesOnly();
+
+    const segVoices = getStepSegmentVoices(step);
+    const voicePiece = segVoices[segIdx] || '';
+
+    if (!voicePiece) {
+      const tid = setTimeout(() => {
+        if (!state.isOpen || !state.isPlaying || state.stage !== 'LECTURE' || state.stepIndex !== idx) return;
+        playLectureSegment(idx, segIdx + 1);
+      }, 1200);
+      state.speechTimers.push(tid);
+      return;
+    }
+
+    speakTextWithSync(voicePiece, {
+      lineCount: 0,
+      autoAdvanceOnMute: true,
+      onDone: () => {
+        if (!state.isOpen || !state.isPlaying || state.stage !== 'LECTURE' || state.stepIndex !== idx) return;
+        if (segIdx + 1 < totalSegments) {
+          playLectureSegment(idx, segIdx + 1);
+        } else {
+          startLectureStep(idx + 1, true);
+        }
+      }
+    });
+  }
+
+  function startLectureStep(idx, autoSpeak, startSegIdx) {
     const sec = getCurrentSection();
     if (!sec) return;
     stopAllAudio();
@@ -1288,22 +1338,17 @@
     state.stage = 'LECTURE';
     state.stepIndex = idx;
     const step = sec.lectureSteps[idx];
-    state.revealedLines = autoSpeak ? 1 : step.lines.length;
+    const totalLines = (step.lines && step.lines.length) ? step.lines.length : 1;
+    const clampedSeg = Math.max(0, Math.min(totalLines - 1, typeof startSegIdx === 'number' ? startSegIdx : 0));
+
+    state.segmentIndex = autoSpeak ? clampedSeg : totalLines - 1;
+    state.revealedLines = autoSpeak ? (clampedSeg + 1) : totalLines;
     state.isPlaying = Boolean(autoSpeak);
 
     renderMainStage();
 
     if (autoSpeak) {
-      speakTextWithSync(step.voiceText, {
-        lineCount: step.lines.length,
-        onDone: () => {
-          state.revealedLines = step.lines.length;
-          renderChalkboardLinesOnly();
-          if (state.isPlaying && state.stage === 'LECTURE') {
-            startLectureStep(state.stepIndex + 1, true);
-          }
-        }
-      });
+      playLectureSegment(idx, clampedSeg);
     }
   }
 
@@ -1672,8 +1717,11 @@
     state.sectionIndex = resolved.secIdx;
     state.quizResults = [];
     state.missingVoiceMessage = '';
+    state.voiceGender = 'male';
+    if (root.VietnameseTTS && typeof root.VietnameseTTS.setGender === 'function') {
+      root.VietnameseTTS.setGender('male');
+    }
     if (root.VietnameseTTS && typeof root.VietnameseTTS.getState === 'function') {
-      state.voiceGender = root.VietnameseTTS.getState().gender || 'male';
       root.VietnameseTTS.setMuted(state.isMuted);
       root.VietnameseTTS.setRate(state.speed);
     }
@@ -1710,7 +1758,7 @@
     const sec = getCurrentSection();
     if (!sec || !state.isOpen) return;
     if (state.stage === 'LECTURE') {
-      startLectureStep(state.stepIndex, true);
+      startLectureStep(state.stepIndex, true, state.segmentIndex);
     } else if (state.stage === 'ASK_PAUSE') {
       if (state.askDrawerOpen && state.askAnswerVoiceText) {
         speakTextWithSync(state.askAnswerVoiceText, { autoAdvanceOnMute: false });
@@ -1825,7 +1873,7 @@
     }
   };
   root.cbSetSpeed = function (spd) {
-    state.speed = parseFloat(spd) || 1.0;
+    state.speed = parseFloat(spd) || DEFAULT_SPEED;
     if (root.VietnameseTTS && typeof root.VietnameseTTS.setRate === 'function') {
       root.VietnameseTTS.setRate(state.speed);
     }
@@ -1834,22 +1882,15 @@
       replayCurrentStageAudio();
     }
   };
-  root.cbSetVoiceGender = function (gender) {
-    const nextGender = gender === 'female' ? 'female' : 'male';
-    state.voiceGender = nextGender;
+  root.cbSetVoiceGender = function () {
+    // Khoa cung giong Nam duy nhat
+    state.voiceGender = 'male';
     state.missingVoiceMessage = '';
     if (root.VietnameseTTS && typeof root.VietnameseTTS.setGender === 'function') {
-      root.VietnameseTTS.setGender(nextGender);
+      root.VietnameseTTS.setGender('male');
     }
-    stopAllAudio({ keepCountdown: true });
-    updateVoiceToastUI();
     updateControlsUI();
     updateTeacherAvatarSpeakingUI();
-
-    if (state.isMuted || !state.isOpen) return;
-    if (state.stage !== 'LECTURE' || state.isPlaying) {
-      replayCurrentStageAudio();
-    }
   };
   root.cbRetryAudio = function () {
     state.missingVoiceMessage = '';
@@ -1877,6 +1918,7 @@
       root.VietnameseTTS.setMuted(state.isMuted);
     }
     if (state.isMuted) {
+      state.isPlaying = false;
       stopAllAudio({ keepCountdown: true });
     } else if (state.stage === 'LECTURE' && state.isPlaying) {
       replayCurrentStageAudio();
