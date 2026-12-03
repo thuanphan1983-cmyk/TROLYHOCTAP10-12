@@ -1362,7 +1362,7 @@
       </div>
 
       <!-- PANEL 3: PHIẾU ĐÚNG / SAI (6 CÂU 24 Ý HOẶC 4 CÂU 16 Ý) -->
-      <div id="panel-tf" class="study-panel flex-1 overflow-y-auto p-2 sm:p-4 hidden font-serif flex-col">
+      <div id="panel-tf" class="study-panel flex-1 min-h-0 overflow-y-auto p-2 sm:p-4 pb-24 sm:pb-16 hidden font-serif flex-col">
         <!-- Rendered dynamically via renderTFPanel() -->
       </div>
 
@@ -36395,6 +36395,62 @@ ${activeLesson.lessonTitle}
     }
     window.handleProceedToNextSection = handleProceedToNextSection;
 
+    function getTFStats() {
+      const list = Array.isArray(activeTFQuestions) ? activeTFQuestions : [];
+      const totalTFQuestions = list.length ? list.length : (activeLesson && activeLesson.isChapterReview ? 4 : 6);
+      let totalTFItems = 0;
+      let answeredCount = 0;
+      const missingByQuestion = [];
+
+      list.forEach((q, idx) => {
+        const items = Array.isArray(q.items) ? q.items : ['a', 'b', 'c', 'd'].map((k) => ({ key: k }));
+        let missingInQ = 0;
+        items.forEach((it) => {
+          totalTFItems++;
+          if (tfAnswers[`${q.id}_${it.key}`]) answeredCount++;
+          else missingInQ++;
+        });
+        if (missingInQ > 0) {
+          missingByQuestion.push({ id: q.id || (idx + 1), idx, missing: missingInQ });
+        }
+      });
+
+      if (!totalTFItems) totalTFItems = totalTFQuestions * 4;
+      const missingCount = Math.max(0, totalTFItems - answeredCount);
+      return { totalTFQuestions, totalTFItems, answeredCount, missingCount, missingByQuestion };
+    }
+
+    function retakeTFExam() {
+      tfAnswers = {};
+      currentTFIndex = 0;
+      if (demoProgress && demoProgress.tfExam) {
+        demoProgress.tfExam.submitted = false;
+        demoProgress.tfExam.showingReport = false;
+        demoProgress.tfExam.correct = 0;
+        demoProgress.tfExam.score = 0;
+        demoProgress.tfExam.scoreData = null;
+      }
+      renderTFPanel();
+      const container = document.getElementById('panel-tf');
+      if (container) container.scrollTop = 0;
+    }
+    window.retakeTFExam = retakeTFExam;
+
+    function closeTFConfirmModal() {
+      const modal = document.getElementById('tf-submit-confirm-modal');
+      if (modal) {
+        modal.classList.add('hidden');
+        modal.classList.remove('flex');
+      }
+    }
+    window.closeTFConfirmModal = closeTFConfirmModal;
+
+    function confirmPanelTFSubmit() {
+      closeTFConfirmModal();
+      handlePanelTFSubmit(true);
+    }
+    window.confirmPanelTFSubmit = confirmPanelTFSubmit;
+
     // 4. Render Panel Phiếu Đúng / Sai (6 câu 24 ý hoặc 4 câu 16 ý)
     function renderTFPanel() {
       const container = document.getElementById('panel-tf');
@@ -36405,18 +36461,70 @@ ${activeLesson.lessonTitle}
         return;
       }
 
-      const totalTFQuestions = (activeTFQuestions && activeTFQuestions.length) ? activeTFQuestions.length : (activeLesson && activeLesson.isChapterReview ? 4 : 6);
-      const totalTFItems = totalTFQuestions * 4;
-
-      let answeredCount = 0;
-      for (let i = 1; i <= totalTFQuestions; i++) {
-        ['a', 'b', 'c', 'd'].forEach(k => {
-          if (tfAnswers[`${i}_${k}`]) answeredCount++;
-        });
-      }
+      const stats = getTFStats();
+      const totalTFQuestions = stats.totalTFQuestions;
+      const totalTFItems = stats.totalTFItems;
+      const answeredCount = stats.answeredCount;
 
       const badgeTf = document.getElementById('tab-badge-tf');
       if (badgeTf) badgeTf.textContent = `${answeredCount}/${totalTFItems}`;
+
+      const isSubmitted = Boolean(demoProgress && demoProgress.tfExam && demoProgress.tfExam.submitted);
+      const isShowingReport = Boolean(isSubmitted && demoProgress.tfExam.showingReport);
+
+      // MÀN HÌNH CHẤM ĐIỂM + GIẢI THÍCH CHI TIẾT 24 Ý (SAU KHI NỘP BÀI)
+      if (isShowingReport) {
+        const scoreData = demoProgress.tfExam.scoreData || calculateScore(tfAnswers);
+        demoProgress.tfExam.scoreData = scoreData;
+        const pct = totalTFItems > 0 ? Math.round((scoreData.totalCorrectItems / totalTFItems) * 100) : 0;
+        const reportMarkdown = generateScoreReportMarkdown(scoreData, studentInfo.name, studentInfo.lesson, studentInfo.class);
+        const resultHTML = parseMarkdownWithMath(reportMarkdown);
+
+        container.innerHTML = `
+          <div class="max-w-5xl w-full mx-auto space-y-4 pb-20 sm:pb-12 font-serif">
+            <!-- Score Summary Banner -->
+            <div class="bg-gradient-to-r from-emerald-700 via-teal-700 to-indigo-800 text-white p-4 sm:p-5 rounded-2xl shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div class="space-y-1">
+                <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/15 text-amber-200 text-xs font-bold border border-white/20">
+                  <i class="fa-solid fa-award"></i>
+                  <span>KẾT QUẢ CHẤM ĐIỂM PHIẾU ${totalTFQuestions} CÂU (${totalTFItems} Ý)</span>
+                </div>
+                <h3 class="text-lg sm:text-2xl font-black tracking-tight">
+                  Điểm đạt được: <span class="text-amber-300">${scoreData.totalScore.toFixed(2)} / ${totalTFQuestions}.00 điểm</span>
+                </h3>
+                <p class="text-xs sm:text-sm text-emerald-100">
+                  Đúng <b>${scoreData.totalCorrectItems}/${totalTFItems}</b> ý (${pct}%) • ${activeLesson.chapterShortTitle || studentInfo.lesson}
+                </p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onclick="demoProgress.tfExam.showingReport = false; renderTFPanel();"
+                  class="px-3.5 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white font-bold text-xs sm:text-sm border border-white/30 cursor-pointer transition active:scale-95 flex items-center gap-1.5"
+                >
+                  <i class="fa-solid fa-eye"></i>
+                  <span>← Xem lại bài làm</span>
+                </button>
+                <button
+                  type="button"
+                  onclick="retakeTFExam()"
+                  class="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs sm:text-sm shadow cursor-pointer transition active:scale-95 flex items-center gap-1.5"
+                >
+                  <i class="fa-solid fa-rotate-right"></i>
+                  <span>↺ Làm lại phiếu</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Score Table & Detailed 24-Item Explanations -->
+            <div id="panel-tf-result" class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-6 shadow-sm space-y-4">
+              ${resultHTML}
+            </div>
+          </div>
+        `;
+        renderMath(container);
+        return;
+      }
 
       let tabsHtml = '';
       activeTFQuestions.forEach((q, idx) => {
@@ -36461,49 +36569,58 @@ ${activeLesson.lessonTitle}
         const itemKey = `${q.id}_${item.key}`;
         const currentVal = tfAnswers[itemKey];
         const badgeStyle = itemTheme[item.key] || { badge: 'bg-slate-100 text-slate-700 border-slate-200' };
+        const itemExplainHtml = isSubmitted
+          ? `<div class="mt-2 px-3 py-2 rounded-lg text-xs sm:text-[11pt] ${currentVal === item.correct ? 'bg-emerald-50 border border-emerald-200 text-emerald-900' : 'bg-rose-50 border border-rose-200 text-rose-900'}">
+               <strong>${currentVal === item.correct ? '✅ Chính xác' : `❌ Đáp án đúng: ${item.correct === 'true' ? 'Đúng' : 'Sai'}`}</strong> — ${item.explain || ''}
+             </div>`
+          : '';
 
         itemsHtml += `
-          <div class="flex items-center justify-between py-2.5 px-3 rounded-xl border border-slate-200 hover:border-indigo-300 bg-white gap-2 transition min-h-[52px]">
-            <div class="text-[12pt] sm:text-[13pt] text-slate-800 flex-1 flex items-center gap-2.5 min-w-0">
-              <span class="w-7 h-7 rounded-lg ${badgeStyle.badge} border font-black text-xs flex items-center justify-center shrink-0">
-                ${item.key}
-              </span>
-              <span class="latex-content flex-1 leading-snug font-medium text-slate-900">${item.text}</span>
+          <div class="py-2.5 px-3 rounded-xl border border-slate-200 hover:border-indigo-300 bg-white transition">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 min-h-[48px]">
+              <div class="text-[12pt] sm:text-[13pt] text-slate-800 flex-1 flex items-center gap-2.5 min-w-0">
+                <span class="w-7 h-7 rounded-lg ${badgeStyle.badge} border font-black text-xs flex items-center justify-center shrink-0">
+                  ${item.key}
+                </span>
+                <span class="latex-content flex-1 leading-snug font-medium text-slate-900">${item.text}</span>
+              </div>
+              <div class="flex gap-1.5 shrink-0 self-end sm:self-center">
+                <button 
+                  type="button"
+                  onclick="selectTFAnswer('${itemKey}', 'true'); renderTFPanel();" 
+                  class="px-3.5 py-2 text-[11.5pt] sm:text-[12pt] font-bold rounded-xl border transition shadow-xs flex items-center gap-1 cursor-pointer min-h-[44px] ${
+                    currentVal === 'true' 
+                    ? 'btn-tf-selected-true' 
+                    : 'bg-white border-slate-300 text-slate-700 hover:bg-emerald-50 hover:text-emerald-700 hover:border-emerald-400'
+                  }"
+                >
+                  <i class="fa-solid fa-check text-[10pt]"></i>
+                  <span>Đúng</span>
+                </button>
+                <button 
+                  type="button"
+                  onclick="selectTFAnswer('${itemKey}', 'false'); renderTFPanel();" 
+                  class="px-3.5 py-2 text-[11.5pt] sm:text-[12pt] font-bold rounded-xl border transition shadow-xs flex items-center gap-1 cursor-pointer min-h-[44px] ${
+                    currentVal === 'false' 
+                    ? 'btn-tf-selected-false' 
+                    : 'bg-white border-slate-300 text-slate-700 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-400'
+                  }"
+                >
+                  <i class="fa-solid fa-xmark text-[10pt]"></i>
+                  <span>Sai</span>
+                </button>
+              </div>
             </div>
-            <div class="flex gap-1.5 shrink-0">
-              <button 
-                type="button"
-                onclick="selectTFAnswer('${itemKey}', 'true'); renderTFPanel();" 
-                class="px-3.5 py-2 text-[11.5pt] sm:text-[12pt] font-bold rounded-xl border transition shadow-xs flex items-center gap-1 cursor-pointer min-h-[44px] ${
-                  currentVal === 'true' 
-                  ? 'btn-tf-selected-true' 
-                  : 'bg-white border-slate-300 text-slate-700 hover:bg-emerald-50 hover:text-emerald-700 hover:border-emerald-400'
-                }"
-              >
-                <i class="fa-solid fa-check text-[10pt]"></i>
-                <span>Đúng</span>
-              </button>
-              <button 
-                type="button"
-                onclick="selectTFAnswer('${itemKey}', 'false'); renderTFPanel();" 
-                class="px-3.5 py-2 text-[11.5pt] sm:text-[12pt] font-bold rounded-xl border transition shadow-xs flex items-center gap-1 cursor-pointer min-h-[44px] ${
-                  currentVal === 'false' 
-                  ? 'btn-tf-selected-false' 
-                  : 'bg-white border-slate-300 text-slate-700 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-400'
-                }"
-              >
-                <i class="fa-solid fa-xmark text-[10pt]"></i>
-                <span>Sai</span>
-              </button>
-            </div>
+            ${itemExplainHtml}
           </div>
         `;
       });
 
       const canSubmit = (answeredCount === totalTFItems);
+      const isLastQuestion = (currentTFIndex >= totalTFQuestions - 1);
 
       container.innerHTML = `
-        <div class="max-w-5xl w-full mx-auto space-y-4 font-serif">
+        <div class="max-w-5xl w-full mx-auto space-y-3.5 pb-16 sm:pb-10 font-serif">
           <!-- Header Banner -->
           <div class="bg-indigo-700 text-white p-3 sm:p-4 rounded-2xl shadow-sm flex flex-wrap items-center justify-between gap-2">
             <div class="flex items-center gap-2.5">
@@ -36517,19 +36634,44 @@ ${activeLesson.lessonTitle}
               <span class="bg-indigo-900/80 px-3 py-1 rounded-full text-xs font-bold border border-indigo-400/30">
                 Tiến độ: <strong class="text-amber-300">${answeredCount}</strong> / ${totalTFItems} ý
               </span>
+              ${isSubmitted ? `
+                <button
+                  type="button"
+                  onclick="demoProgress.tfExam.showingReport = true; renderTFPanel();"
+                  class="px-3 py-1 rounded-full bg-emerald-500 hover:bg-emerald-400 text-white text-xs font-black cursor-pointer transition shadow-xs"
+                >
+                  📊 Xem kết quả
+                </button>
+              ` : ''}
             </div>
           </div>
 
-          <!-- Question Tabs -->
-          <div class="flex items-center gap-1.5 overflow-x-auto py-1 px-1 bg-indigo-50/80 rounded-xl border border-indigo-100">
-            ${tabsHtml}
+          <!-- Sticky Top Question Navigation + Right-Aligned Nộp bài Button -->
+          <div id="tf-top-nav-bar" class="sticky top-0 z-20 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 py-2 px-2.5 bg-indigo-50/95 backdrop-blur-xs rounded-xl border border-indigo-200 shadow-xs">
+            <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5 flex-1 min-w-0">
+              ${tabsHtml}
+            </div>
+            <button
+              type="button"
+              id="tf-top-submit-btn"
+              onclick="handlePanelTFSubmit()"
+              class="ml-auto shrink-0 px-3.5 sm:px-4 py-2 rounded-xl font-black text-xs sm:text-sm text-white transition flex items-center justify-center gap-1.5 cursor-pointer shadow-sm active:scale-95 whitespace-nowrap ${
+                canSubmit
+                  ? 'bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 ring-2 ring-emerald-300 shadow-emerald-500/30'
+                  : 'bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700 shadow-orange-500/20'
+              }"
+              title="Nộp phiếu Đúng/Sai để chấm điểm và xem giải thích chi tiết"
+            >
+              <i class="fa-solid ${canSubmit ? 'fa-circle-check' : 'fa-paper-plane'}"></i>
+              <span>Nộp bài (${answeredCount}/${totalTFItems})</span>
+            </button>
           </div>
 
           <!-- Question Card -->
           <div class="bg-white rounded-2xl border-2 border-indigo-200 p-3.5 sm:p-4 shadow-sm space-y-3">
             <div class="pb-2 border-b border-slate-100 flex items-center justify-between gap-2">
-              <div class="flex items-center gap-2">
-                <span class="bg-indigo-600 text-white font-bold text-xs px-2.5 py-1 rounded-lg">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="bg-indigo-600 text-white font-bold text-xs px-2.5 py-1 rounded-lg shrink-0">
                   Câu ${q.id}
                 </span>
                 <span class="font-bold text-[12.5pt] sm:text-[13pt] text-slate-900 latex-content">${q.title}</span>
@@ -36543,13 +36685,13 @@ ${activeLesson.lessonTitle}
               ${itemsHtml}
             </div>
 
-            <!-- Question Pager -->
-            <div class="flex items-center justify-between pt-2 border-t border-slate-100 text-[12pt]">
+            <!-- Question Pager (Ở Câu 6 góc dưới bên phải hiển thị nút Nộp bài ngay) -->
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-100 text-[12pt]">
               <button 
                 type="button" 
                 onclick="if(currentTFIndex > 0) { currentTFIndex--; renderTFPanel(); }" 
                 ${currentTFIndex === 0 ? 'disabled' : ''} 
-                class="px-3 py-2 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-100 disabled:opacity-30 disabled:cursor-not-allowed font-medium text-xs sm:text-[12pt] flex items-center gap-1 cursor-pointer min-h-[40px]"
+                class="px-3 py-2 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-100 disabled:opacity-30 disabled:cursor-not-allowed font-medium text-xs sm:text-[12pt] flex items-center gap-1 cursor-pointer min-h-[42px]"
               >
                 <i class="fa-solid fa-arrow-left text-[10px]"></i> Câu trước
               </button>
@@ -36558,43 +36700,88 @@ ${activeLesson.lessonTitle}
                 Câu ${currentTFIndex + 1} / ${totalTFQuestions}
               </span>
 
-              <button 
-                type="button" 
-                onclick="if(currentTFIndex < ${totalTFQuestions - 1}) { currentTFIndex++; renderTFPanel(); }" 
-                ${currentTFIndex >= totalTFQuestions - 1 ? 'disabled' : ''} 
-                class="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white disabled:opacity-30 disabled:cursor-not-allowed font-medium text-xs sm:text-[12pt] flex items-center gap-1 shadow-xs cursor-pointer min-h-[40px]"
-              >
-                Câu tiếp theo <i class="fa-solid fa-arrow-right text-[10px]"></i>
-              </button>
+              ${!isLastQuestion ? `
+                <button 
+                  type="button" 
+                  onclick="if(currentTFIndex < ${totalTFQuestions - 1}) { currentTFIndex++; renderTFPanel(); }" 
+                  class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs sm:text-[12pt] flex items-center gap-1.5 shadow-xs cursor-pointer min-h-[42px]"
+                >
+                  <span>Câu tiếp theo</span> <i class="fa-solid fa-arrow-right text-[10px]"></i>
+                </button>
+              ` : `
+                <button
+                  type="button"
+                  id="tf-lastq-submit-btn"
+                  onclick="handlePanelTFSubmit()"
+                  class="px-4 py-2 rounded-xl font-black text-xs sm:text-[12pt] text-white flex items-center gap-1.5 shadow-md cursor-pointer min-h-[42px] transition active:scale-95 ${
+                    canSubmit
+                      ? 'bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 ring-2 ring-emerald-300'
+                      : 'bg-gradient-to-r from-orange-500 to-rose-600 hover:from-orange-600 hover:to-rose-700'
+                  }"
+                >
+                  <i class="fa-solid fa-paper-plane text-xs"></i>
+                  <span>Nộp bài ngay (${answeredCount}/${totalTFItems})</span>
+                </button>
+              `}
             </div>
           </div>
 
-          <!-- Submit Section -->
-          <div class="p-3 bg-white rounded-2xl border border-slate-200 shadow-xs flex flex-col sm:flex-row items-center justify-between gap-3">
-            <div class="text-xs text-slate-600 font-medium">
+          <!-- Progress & Quick Submit Summary Strip -->
+          <div class="p-3.5 bg-white rounded-2xl border border-slate-200 shadow-xs flex flex-col sm:flex-row items-center justify-between gap-3">
+            <div class="text-xs text-slate-600 font-medium w-full sm:w-auto">
               Đã chọn: <strong class="text-slate-800">${answeredCount} / ${totalTFItems} ý</strong>
-              <div class="w-48 bg-slate-200 h-2 rounded-full mt-1 overflow-hidden">
-                <div class="bg-indigo-600 h-full transition-all duration-300" style="width: ${(answeredCount / totalTFItems) * 100}%"></div>
+              <div class="w-full sm:w-52 bg-slate-200 h-2 rounded-full mt-1.5 overflow-hidden">
+                <div class="${canSubmit ? 'bg-emerald-500' : 'bg-indigo-600'} h-full transition-all duration-300" style="width: ${(answeredCount / totalTFItems) * 100}%"></div>
               </div>
             </div>
 
             <button 
               type="button"
+              id="tf-bottom-submit-btn"
               onclick="handlePanelTFSubmit()" 
-              ${canSubmit ? '' : 'disabled'}
-              class="w-full sm:w-auto px-6 py-3 rounded-xl font-bold text-xs sm:text-sm text-white transition flex items-center justify-center gap-2 ${
+              class="w-full sm:w-auto px-5 py-2.5 rounded-xl font-black text-xs sm:text-sm text-white transition flex items-center justify-center gap-2 cursor-pointer active:scale-95 ${
                 canSubmit 
-                ? 'bg-emerald-600 hover:bg-emerald-700 shadow-lg shadow-emerald-600/30 cursor-pointer animate-bounce' 
-                : 'bg-slate-300 cursor-not-allowed text-slate-500'
+                ? 'bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 shadow-lg shadow-emerald-600/25' 
+                : 'bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700 shadow-sm'
               }"
             >
-              <i class="${canSubmit ? 'fa-solid fa-paper-plane' : 'fa-solid fa-lock'}"></i>
-              <span>${canSubmit ? `🎉 NỘP BÀI (ĐỦ ${totalTFItems}/${totalTFItems} Ý)` : `Chọn đủ ${totalTFItems}/${totalTFItems} ý để Nộp bài (Còn thiếu ${totalTFItems - answeredCount} ý)`}</span>
+              <i class="fa-solid ${canSubmit ? 'fa-circle-check' : 'fa-paper-plane'}"></i>
+              <span>${canSubmit ? `Nộp bài (${totalTFItems}/${totalTFItems} ý)` : `Nộp bài (${answeredCount}/${totalTFItems} ý)`}</span>
             </button>
           </div>
+        </div>
 
-          <!-- Result placeholder -->
-          <div id="panel-tf-result" class="space-y-3"></div>
+        <!-- Inline Confirmation Modal khi vẫn còn ý chưa làm -->
+        <div id="tf-submit-confirm-modal" class="fixed inset-0 z-[130] hidden items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4">
+          <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full border-2 border-amber-300 p-5 space-y-4 font-serif animate-in fade-in zoom-in duration-150">
+            <div class="flex items-start gap-3">
+              <div class="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center text-lg shrink-0">
+                <i class="fa-solid fa-triangle-exclamation"></i>
+              </div>
+              <div class="space-y-1">
+                <h4 class="text-base sm:text-lg font-black text-slate-900">Xác nhận nộp bài</h4>
+                <p id="tf-confirm-missing-text" class="text-sm text-slate-700 leading-relaxed"></p>
+                <p id="tf-confirm-missing-list" class="text-xs text-rose-700 font-semibold"></p>
+              </div>
+            </div>
+            <div class="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                onclick="closeTFConfirmModal()"
+                class="px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 font-bold text-xs sm:text-sm cursor-pointer transition"
+              >
+                Quay lại làm tiếp
+              </button>
+              <button
+                type="button"
+                id="tf-confirm-submit-proceed-btn"
+                onclick="confirmPanelTFSubmit()"
+                class="px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white font-black text-xs sm:text-sm shadow cursor-pointer transition active:scale-95"
+              >
+                Vẫn nộp bài →
+              </button>
+            </div>
+          </div>
         </div>
       `;
 
@@ -36602,43 +36789,40 @@ ${activeLesson.lessonTitle}
     }
     window.renderTFPanel = renderTFPanel;
 
-    function handlePanelTFSubmit() {
+    function handlePanelTFSubmit(skipConfirm) {
+      const stats = getTFStats();
+      if (!skipConfirm && stats.missingCount > 0) {
+        const modal = document.getElementById('tf-submit-confirm-modal');
+        const msgEl = document.getElementById('tf-confirm-missing-text');
+        const listEl = document.getElementById('tf-confirm-missing-list');
+        const detail = stats.missingByQuestion.map((m) => `Câu ${m.id} (${m.missing} ý)`).join(', ');
+
+        if (modal && msgEl) {
+          msgEl.innerHTML = `Em mới chọn <b>${stats.answeredCount}/${stats.totalTFItems} ý</b> (còn <b>${stats.missingCount} ý</b> chưa chọn Đúng/Sai). Em vẫn muốn nộp bài ngay chứ?`;
+          if (listEl) listEl.textContent = detail ? `Các câu chưa đủ: ${detail}` : '';
+          modal.classList.remove('hidden');
+          modal.classList.add('flex');
+          return;
+        }
+        if (typeof confirm === 'function' && !confirm(`Em còn ${stats.missingCount}/${stats.totalTFItems} ý chưa chọn Đúng/Sai (${detail}). Em vẫn muốn nộp bài chứ?`)) {
+          return;
+        }
+      }
+
       const scoreData = calculateScore(tfAnswers);
       demoProgress.tfExam.submitted = true;
+      demoProgress.tfExam.showingReport = true;
       demoProgress.tfExam.correct = scoreData.totalCorrectItems;
+      demoProgress.tfExam.total = stats.totalTFItems;
       demoProgress.tfExam.score = scoreData.totalScore;
+      demoProgress.tfExam.scoreData = scoreData;
 
-      const totalTFQuestions = (activeTFQuestions && activeTFQuestions.length) ? activeTFQuestions.length : (activeLesson && activeLesson.isChapterReview ? 4 : 6);
-      const totalTFItems = totalTFQuestions * 4;
+      const totalTFQuestions = stats.totalTFQuestions;
+      const totalTFItems = stats.totalTFItems;
 
-      const resultContainer = document.getElementById('panel-tf-result');
-      if (resultContainer) {
-        const reportMarkdown = generateScoreReportMarkdown(scoreData, studentInfo.name, studentInfo.lesson, studentInfo.class);
-        let resultHTML = parseMarkdownWithMath(reportMarkdown);
-        if (activeLesson && activeLesson.isChapterReview) {
-          resultHTML += `
-            <div class="mt-4 p-4 bg-gradient-to-r from-cyan-50 via-teal-50 to-indigo-50 border-2 border-cyan-300 rounded-2xl shadow-md flex flex-col sm:flex-row items-center justify-between gap-3 font-serif">
-              <div>
-                <h4 class="font-bold text-cyan-950 text-base flex items-center gap-1.5">
-                  <i class="fa-solid fa-pen-to-square text-cyan-600"></i>
-                  <span>👉 Chuyển sang Phần 3: 4 Câu Trả Lời Ngắn (Điền đáp số)</span>
-                </h4>
-                <p class="text-xs text-slate-600">Tiếp tục hoàn thành bài test dạng 3 theo đúng cấu trúc đề thi TN THPT năm 2025.</p>
-              </div>
-              <button 
-                type="button" 
-                onclick="switchStudyTab('sa')" 
-                class="px-5 py-3 bg-cyan-600 hover:bg-cyan-700 text-white font-bold rounded-xl text-sm transition shadow-md cursor-pointer flex items-center gap-1.5 active:scale-95 shrink-0"
-              >
-                <span>Làm 4 câu Trả Lời Ngắn ngay 👉</span>
-              </button>
-            </div>
-          `;
-        }
-        resultContainer.innerHTML = resultHTML;
-        renderMath(resultContainer);
-        resultContainer.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }
+      renderTFPanel();
+      const panelEl = document.getElementById('panel-tf');
+      if (panelEl) panelEl.scrollTop = 0;
 
       const subText = `Em đã nộp bài ${totalTFQuestions} câu Đúng/Sai (${totalTFItems} ý)! Đạt ${scoreData.totalScore.toFixed(2)}/${totalTFQuestions}.00 điểm (${scoreData.totalCorrectItems}/${totalTFItems} ý đúng).`;
       appendMessage('user', subText);
@@ -37210,7 +37394,7 @@ function renderSAPanel() {
             totalCorrectItems++;
           }
           itemResults[item.key] = {
-            userChoice: userChoice === 'true' ? 'Đúng' : 'Sai',
+            userChoice: userChoice === 'true' ? 'Đúng' : (userChoice === 'false' ? 'Sai' : 'Chưa chọn'),
             correctChoice: item.correct === 'true' ? 'Đúng' : 'Sai',
             isCorrect: isCorrect,
             explain: item.explain
@@ -37253,6 +37437,8 @@ function renderSAPanel() {
         const formatCell = (item) => {
           if (item.isCorrect) {
             return `✅ ${item.userChoice}`;
+          } else if (item.userChoice === 'Chưa chọn') {
+            return `⬜ Chưa chọn *(Đ/A: ${item.correctChoice})*`;
           } else {
             return `❌ ${item.userChoice} *(Đ/A: ${item.correctChoice})*`;
           }
