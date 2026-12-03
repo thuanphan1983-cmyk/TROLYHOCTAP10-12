@@ -29,7 +29,7 @@
   <!-- Google Fonts: Tinos (Times New Roman web-optimized with full Vietnamese unicode support) -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Tinos:ital,wght@0,400;0,700;1,400;1,700&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Mali:ital,wght@0,500;0,600;0,700;1,500&family=Patrick+Hand&family=Tinos:ital,wght@0,400;0,700;1,400;1,700&display=swap" rel="stylesheet">
 
   <style>
 
@@ -890,6 +890,10 @@
   <script src="js/g11_chapter2_data.js?v=11.4.2" defer></script>
   <script src="js/g11_chapter3_data.js?v=11.4.2" defer></script>
   <script src="js/g11_chapter4_data.js?v=11.4.2" defer></script>
+  <script src="public/src/data/interactiveLessons/toan12_bai1.js?v=12.1.0" defer></script>
+  <script src="src/data/interactiveLessons/toan12_bai1.js?v=12.1.0" defer></script>
+  <script src="public/src/components/InteractiveChalkboard.js?v=12.1.0" defer></script>
+  <script src="src/components/InteractiveChalkboard.js?v=12.1.0" defer></script>
   <script src="public/js/interactive_lecture.js?v=11.4.2" defer></script>
   <script src="js/interactive_lecture.js?v=11.4.2" defer></script>
 </head>
@@ -37708,6 +37712,31 @@ function renderSAPanel() {
       const dialogueData = getLocalPedagogicalAnswer(userMessage, studentName, curSection, curMcq);
       const dialogueCard = formatTeacherDialogueCardHTML(dialogueData.title, dialogueData.contentHtml, studentName);
       appendMessage('assistant', dialogueCard);
+    }
+
+    // Export các helper dùng chung lên window cho InteractiveChalkboard (Hỏi đáp 0ms + Streaming)
+    window.demoState = demoState;
+    window.getSystemPrompt = getSystemPrompt;
+    window.normalizeSelectedModel = normalizeSelectedModel;
+    window.buildFastGenerationConfig = buildFastGenerationConfig;
+    window.getActiveGeminiApiKey = getActiveGeminiApiKey;
+    window.rotateServerVipKey = rotateServerVipKey;
+    window.fetchGeminiSSEStream = fetchGeminiSSEStream;
+    window.getCachedAiResponse = getCachedAiResponse;
+    window.setCachedAiResponse = setCachedAiResponse;
+    window.parseMarkdownWithMath = parseMarkdownWithMath;
+    window.renderMath = renderMath;
+    if (typeof window.getLocalPedagogicalAnswer === 'undefined') {
+      try { window.getLocalPedagogicalAnswer = getLocalPedagogicalAnswer; } catch (e) {}
+    }
+    try {
+      Object.defineProperty(window, 'selectedModel', {
+        configurable: true,
+        get: () => selectedModel,
+        set: (v) => { selectedModel = v; }
+      });
+    } catch (e) {
+      window.selectedModel = selectedModel;
     }
 
     // ==========================================

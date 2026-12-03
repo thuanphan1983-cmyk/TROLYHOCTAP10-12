@@ -2090,11 +2090,11 @@
       
       const labelSpan = topBtn.querySelector('span:not(.bg-white\\/20)');
       if (labelSpan) {
-        labelSpan.textContent = `▶ Video: ${shortLabel}`;
+        labelSpan.textContent = '▶ Video bài học';
       } else {
         topBtn.innerHTML = `
           <i class="fa-solid fa-circle-play text-white animate-pulse"></i>
-          <span>▶ Video: ${shortLabel}</span>
+          <span id="btn-open-lesson-video-label">▶ Video bài học</span>
           <span class="bg-white/20 text-white text-[10px] px-1 py-0.2 rounded-full font-black">HD</span>
         `;
       }
@@ -2542,8 +2542,12 @@
     audioPlayer.playbackRate = parseFloat(rate) || 1.0;
   }
 
-  // Open the Interactive Web Lecture Modal
+  // Open the Interactive Web Lecture Modal (ưu tiên hệ thống Bảng xanh Tương tác Thông minh nếu có)
   function openInteractiveLecture(sec) {
+    const targetSec = sec || getCurrentLessonAndSectionKey() || 'muc1';
+    if (typeof window.openInteractiveChalkboard === 'function' && window.openInteractiveChalkboard(targetSec)) {
+      return;
+    }
     document.head.insertAdjacentHTML('beforeend', '<style>@keyframes countdownCircle15 { from { stroke-dashoffset: 0; } to { stroke-dashoffset: 97.4; } } @keyframes countdownCircle30 { from { stroke-dashoffset: 0; } to { stroke-dashoffset: 97.4; } } .countdown-clock-widget, .countdown-clock-30s { transition: border-color 0.3s ease, box-shadow 0.3s ease; } #interactive-modal .lecture-content { font-size: 24px !important; line-height: 1.6 !important; } #interactive-modal .katex { font-size: 1.3em !important; } #interactive-modal svg { width: 98% !important; max-height: 48vh !important; } #interactive-modal header, #interactive-modal footer { height: 42px !important; min-height: 42px !important; padding: 2px 10px !important; } #modal-interactive-lecture #il-stage-body, #modal-interactive-lecture #il-stage-body * { font-size: 24px !important; line-height: 1.6 !important; } #modal-interactive-lecture .katex { font-size: 1.3em !important; } #modal-interactive-lecture svg { width: 98% !important; max-height: 48vh !important; } .il-header-bar, .il-footer-bar { height: 42px !important; min-height: 42px !important; padding: 2px 10px !important; } .trap-warning-box, [class*="trap-warning"] { font-size: 22px !important; line-height: 1.5 !important; font-weight: 600 !important; border-left: 5px solid #ef4444 !important; background: rgba(239, 68, 68, 0.15) !important; padding: 12px 18px !important; border-radius: 8px !important; } .trap-title, .trap-warning-box .trap-title { font-size: 24px !important; font-weight: 700 !important; color: #ff6b6b !important; } #il-stage-mascot, #il-stage-mascot * { font-size: 19px !important; font-weight: 500 !important; color: #f8fafc !important; }</style>');
     const modal = document.getElementById('modal-interactive-lecture');
     if (!modal) return;
@@ -2553,7 +2557,6 @@
 
     ensureMergedData();
     initSectionSelector();
-    const targetSec = sec || getCurrentLessonAndSectionKey() || 'muc1';
     switchSection(targetSec);
   }
 

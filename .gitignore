@@ -8,5 +8,6 @@ _video_temp/
 temp_audio_*/
 public/*
 !public/js/
+!public/src/
 !public/index.html
 !public/audio/
