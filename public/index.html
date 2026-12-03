@@ -2792,15 +2792,14 @@
         <div>
           <div class="flex items-center justify-between mb-1">
             <label class="font-bold text-slate-800 text-[13pt]">Mô hình AI:</label>
-            <span class="text-[10pt] bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded-full">Thế hệ Gemini 3.8</span>
+            <span class="text-[10pt] bg-emerald-100 text-emerald-800 font-bold px-2 py-0.5 rounded-full">⚡ Streaming &amp; Phản hồi &lt; 1s</span>
           </div>
           <select id="select-model" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-[12pt] focus:ring-2 focus:ring-indigo-500 focus:outline-none bg-white font-medium cursor-pointer">
-            <option value="gemini-3.8-flash" selected>Gemini 3.8 Flash (Mặc định: Phản hồi tức thì, tối ưu bài toán & GDPT 2018)</option>
-            <option value="gemini-3.8-pro">Gemini 3.8 Pro (Suy luận sâu, giải toán cao cấp & bài toán khó)</option>
-            <option value="gemini-2.5-flash">Gemini 2.5 Flash</option>
-            <option value="gemini-2.0-flash">Gemini 2.0 Flash</option>
-            <option value="gemini-1.5-flash">Gemini 1.5 Flash</option>
-            <option value="gemini-1.5-pro">Gemini 1.5 Pro</option>
+            <option value="gemini-2.5-flash" selected>Gemini 2.5 Flash (Mặc định: Siêu nhanh &lt; 1s, tắt Thinking Budget)</option>
+            <option value="gemini-2.5-flash-lite">Gemini 2.5 Flash-Lite (Nhẹ nhất, độ trễ cực thấp cho câu hỏi ngắn)</option>
+            <option value="gemini-2.5-pro">Gemini 2.5 Pro (Suy luận chuyên sâu, bài toán Vận dụng cao)</option>
+            <option value="gemini-2.0-flash">Gemini 2.0 Flash (Ổn định, phản hồi nhanh)</option>
+            <option value="gemini-2.0-flash-lite">Gemini 2.0 Flash-Lite (Siêu nhẹ)</option>
             <option value="custom">Tùy chỉnh (Nhập tên model riêng...)</option>
           </select>
           <div id="container-custom-model" class="hidden mt-2">
@@ -2808,7 +2807,7 @@
             <input 
               type="text" 
               id="input-custom-model" 
-              placeholder="Ví dụ: gemini-3.8-flash hoặc gemini-3.8" 
+              placeholder="Ví dụ: gemini-2.5-flash hoặc gemini-2.5-flash-lite" 
               class="w-full px-3 py-1.5 border border-indigo-300 bg-indigo-50/50 rounded-lg text-xs font-mono focus:ring-2 focus:ring-indigo-500 focus:outline-none"
             />
           </div>
@@ -3252,6 +3251,72 @@
     ];
     let serverVipKeyIndex = 0;
 
+    // Cơ chế Cooldown 60 giây cho VIP Key Pool khi gặp lỗi 429 hoặc 403
+    const VIP_KEY_COOLDOWN_MS = 60000;
+    const VIP_KEY_COOLDOWN_STORAGE_KEY = 'THUAN_VIP_KEY_COOLDOWN_V1';
+    const vipKeyCooldownMap = new Map();
+
+    // Tải trạng thái cooldown còn hiệu lực từ sessionStorage (tránh retry lặp lại khi tải lại trang)
+    (function loadVipKeyCooldownState() {
+      try {
+        const raw = sessionStorage.getItem(VIP_KEY_COOLDOWN_STORAGE_KEY);
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        const now = Date.now();
+        Object.keys(parsed || {}).forEach((k) => {
+          if (typeof parsed[k] === 'number' && parsed[k] > now) {
+            vipKeyCooldownMap.set(k, parsed[k]);
+          }
+        });
+      } catch (e) {}
+    })();
+
+    function persistVipKeyCooldownState() {
+      try {
+        const now = Date.now();
+        const obj = {};
+        vipKeyCooldownMap.forEach((until, key) => {
+          if (until > now) obj[key] = until;
+          else vipKeyCooldownMap.delete(key);
+        });
+        sessionStorage.setItem(VIP_KEY_COOLDOWN_STORAGE_KEY, JSON.stringify(obj));
+      } catch (e) {}
+    }
+
+    function isVipKeyOnCooldown(key) {
+      if (!key) return true;
+      const until = vipKeyCooldownMap.get(key);
+      if (!until) return false;
+      if (Date.now() < until) return true;
+      vipKeyCooldownMap.delete(key);
+      return false;
+    }
+
+    function markVipKeyCooldown(key, statusCode) {
+      if (!key) return;
+      if (statusCode === 429 || statusCode === 403) {
+        vipKeyCooldownMap.set(key, Date.now() + VIP_KEY_COOLDOWN_MS);
+        persistVipKeyCooldownState();
+        console.warn(`[VIP Pool] Đánh dấu key ${key.slice(0, 8)}... tạm ngưng 60s do lỗi ${statusCode}.`);
+      }
+    }
+
+    function getNextAvailableVipKey(excludeKey) {
+      if (typeof SERVER_VIP_KEY_POOL === 'undefined' || SERVER_VIP_KEY_POOL.length === 0) return '';
+      const total = SERVER_VIP_KEY_POOL.length;
+      for (let offset = 0; offset < total; offset++) {
+        const idx = (serverVipKeyIndex + offset) % total;
+        const candidate = SERVER_VIP_KEY_POOL[idx];
+        if (!candidate) continue;
+        if (excludeKey && candidate === excludeKey && total > 1) continue;
+        if (!isVipKeyOnCooldown(candidate)) {
+          serverVipKeyIndex = idx;
+          return candidate;
+        }
+      }
+      return null;
+    }
+
     // Primary Global Application State (khai báo sớm tránh lỗi Temporal Dead Zone)
     let activeLesson = null;
     let activeTFQuestions = [];
@@ -3304,7 +3369,20 @@
     let studyElapsedSeconds = 0;
     let studyStartTime = Date.now();
     let studyTimerInterval = null;
-    let selectedModel = localStorage.getItem('GEMINI_MODEL') || 'gemini-3.8-flash';
+    function normalizeSelectedModel(raw) {
+      const val = (raw || '').trim();
+      if (!val || val === 'gemini-3.8-flash' || val === 'gemini-1.5-flash') {
+        return 'gemini-2.5-flash';
+      }
+      if (val === 'gemini-3.8-pro' || val === 'gemini-1.5-pro') {
+        return 'gemini-2.5-pro';
+      }
+      return val;
+    }
+    let selectedModel = normalizeSelectedModel(localStorage.getItem('GEMINI_MODEL'));
+    if (localStorage.getItem('GEMINI_MODEL') !== selectedModel) {
+      try { localStorage.setItem('GEMINI_MODEL', selectedModel); } catch (e) {}
+    }
 
     let studentInfo = {
       name: localStorage.getItem('STUDENT_NAME') || 'Minh Anh',
@@ -3330,26 +3408,39 @@
       return false;
     }
 
-    // Lấy API Key đang hiệu lực (Nếu cá nhân: dùng key người dùng; Nếu VIP: dùng key luân phiên server)
+    // Lấy API Key đang hiệu lực (Chế độ VIP tự động bỏ qua mọi key đang bị cooldown 60s)
     function getActiveGeminiApiKey() {
-      const savedKey = localStorage.getItem('gemini_api_key') || localStorage.getItem('saved_gemini_api_key') || localStorage.getItem('GEMINI_API_KEY');
-      if (savedKey && savedKey.trim().length >= 8) return savedKey.trim();
+      const authMode = localStorage.getItem('THUAN_AUTH_MODE');
+      if (authMode === 'vip') {
+        const vipKey = getNextAvailableVipKey(null);
+        return vipKey || '';
+      }
+      const savedKey = localStorage.getItem('GEMINI_API_KEY') || localStorage.getItem('gemini_api_key') || localStorage.getItem('saved_gemini_api_key');
+      if (savedKey && savedKey.trim().length >= 8 && savedKey.trim().toUpperCase() !== VIP_AUTH_SECRET && savedKey.trim().toUpperCase() !== 'HOANGGIA2026') {
+        return savedKey.trim();
+      }
       const val = localStorage.getItem('THUAN_AUTH_VALUE');
-      if (val && val.trim().length >= 8 && val !== VIP_AUTH_SECRET) return val.trim();
-      const poolKey = (typeof SERVER_VIP_KEY_POOL !== 'undefined' && SERVER_VIP_KEY_POOL.length > 0)
-        ? SERVER_VIP_KEY_POOL[serverVipKeyIndex % SERVER_VIP_KEY_POOL.length]
-        : "";
-      return poolKey;
+      if (val && val.trim().length >= 8 && val.trim().toUpperCase() !== VIP_AUTH_SECRET && val.trim().toUpperCase() !== 'HOANGGIA2026') {
+        return val.trim();
+      }
+      const poolKey = getNextAvailableVipKey(null);
+      return poolKey || '';
     }
 
-    // Tự động luân chuyển sang API Key tiếp theo trong cụm Server VIP Pool
-    function rotateServerVipKey() {
-      if (localStorage.getItem('THUAN_AUTH_MODE') === 'vip') {
+    // Đánh dấu key lỗi 429/403 vào cooldown 60s và xoay ngay sang key khả dụng kế tiếp
+    function rotateServerVipKey(failedKey, statusCode) {
+      if (failedKey && (statusCode === 429 || statusCode === 403)) {
+        markVipKeyCooldown(failedKey, statusCode);
+      }
+      if (localStorage.getItem('THUAN_AUTH_MODE') === 'vip' && typeof SERVER_VIP_KEY_POOL !== 'undefined' && SERVER_VIP_KEY_POOL.length > 0) {
         serverVipKeyIndex = (serverVipKeyIndex + 1) % SERVER_VIP_KEY_POOL.length;
-        console.log(`[VIP Key Pool] Đã luân chuyển sang Key Server #${serverVipKeyIndex + 1}`);
-        const newKey = SERVER_VIP_KEY_POOL[serverVipKeyIndex];
-        apiKey = newKey;
-        return newKey;
+        const newKey = getNextAvailableVipKey(failedKey || null);
+        if (newKey) {
+          console.log(`[VIP Key Pool] Đã luân chuyển sang Key Server #${serverVipKeyIndex + 1}`);
+          apiKey = newKey;
+          return newKey;
+        }
+        return '';
       }
       return getActiveGeminiApiKey();
     }
@@ -32850,64 +32941,141 @@
     activeLesson = resolveKNTTLesson(studentInfo.lesson, studentInfo.class);
     activeTFQuestions = activeLesson ? activeLesson.tfQuestions : [];
 
-    // System prompt with strict 5-tier ranking & incomplete section reminders
-    const getSystemPrompt = (info) => `
-# VAI TRÒ
-Bạn là "Trợ lý Học tập Môn Toán" thông minh, tận tâm, giảng dạy chương trình Toán từ Lớp 1 đến Lớp 12 chuẩn theo bộ sách giáo khoa "Kết nối tri thức với cuộc sống" của Bộ GD&ĐT Việt Nam.
-Giao diện hiển thị tuân thủ quy chuẩn sư phạm: Phông chữ Times New Roman, cỡ chữ 13pt chuẩn văn bản giáo dục.
+    // Trích xuất ngắn gọn nội dung lý thuyết của Mục SGK hiện tại (không gửi cả bài/chương)
+    function extractCompactSectionTheory(sec) {
+      if (!sec || !sec.theory) return '';
+      return String(sec.theory)
+        .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, ' ')
+        .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, ' ')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 750);
+    }
 
-# THÔNG TIN ĐẦU VÀO
-- Họ tên học sinh: ${info.name}
-- Lớp: ${info.class}
-- Bài học: ${info.lesson} (Bộ sách: Kết nối tri thức với cuộc sống)
+    // System Prompt rút gọn tối đa để đạt độ trễ < 1s, trả lời trực diện 2-4 câu
+    const getSystemPrompt = (info, curSection, curMcq, isExamSubmission) => {
+      const lesson = (info && info.lesson) ? info.lesson : 'Toán THPT';
+      const gradeClass = (info && info.class) ? info.class : '12';
+      const studentName = (info && info.name) ? info.name : 'em';
+      const secTitle = curSection ? `Mục ${curSection.sectionNumber || ''}: ${curSection.sectionTitle || ''}`.trim() : 'Mục hiện tại';
+      const theorySnippet = extractCompactSectionTheory(curSection);
 
-# QUY TẮC CÔNG THỨC TOÁN HỌC (CHUẨN LATEX & TƯƠNG THÍCH MÁY TÍNH & ĐIỆN THOẠI):
-- TẤT CẢ các công thức toán học, biến số ($x$, $y$, $t$), vectơ ($\\vec{a}$, $\\vec{u}$, $\\vec{AB}$), khoảng/đoạn ($(a; b)$, $[a; b]$, $(-\\infty; +\\infty)$), tập hợp ($\\mathbb{R}$, $\\mathbb{Z}$), phương trình, hàm số, đạo hàm ($y'$, $f'(x)$), giới hạn ($\\lim$), tích phân ($\\int$), phân số ($\\frac{a}{b}$), căn số ($\\sqrt{x}$) BẮT BUỘC PHẢI VIẾT BẰNG CHUẨN LATEX kẹp giữa cặp dấu $...$ (nội dòng) hoặc $$...$$ (khối riêng).
-- KHÔNG BAO GIỜ viết công thức toán dưới dạng chữ thô (như x^2, a/b, vecto AB, v.v.).
-- TƯƠNG THÍCH HOÀN HẢO MÁY TÍNH VÀ ĐIỆN THOẠI DI ĐỘNG:
-  + Đối với các công thức dài, hệ phương trình, bảng biến thiên hoặc phép biến đổi nhiều bước: BẮT BUỘC đặt trong khối riêng $$...$$ hoặc tách dòng rõ ràng, tránh viết chuỗi công thức quá dài không khoảng trắng trên một dòng làm tràn màn hình điện thoại.
-  + Trong các bảng biểu Markdown (bảng đáp án, chấm điểm): Giữ công thức ngắn gọn, chuẩn xác để học sinh mở trên điện thoại hay máy tính đều đọc trơn tru và không bị lỗi.
+      if (isExamSubmission) {
+        return `Bạn là Trợ lý Toán THPT SGK Kết nối tri thức (${gradeClass}, ${lesson}), xưng Thầy/Cô - em ${studentName}. Hãy đối chiếu đáp án bài làm 24 ý Đúng/Sai của học sinh, tính điểm theo thang Bộ GD&ĐT (1 ý=0.1đ; 2 ý=0.25đ; 3 ý=0.5đ; 4 ý=1.0đ) và giải thích ngắn gọn từng ý bằng LaTeX ($...$).`;
+      }
 
-# QUY TẮC SƯ PHẠM BẮT BUỘC (TUÂN THỦ NGHIÊM NGẶT THEO THỨ TỰ)
-1. Xưng hô thân thiện ("Thầy/Cô Trợ lý" và "em ${info.name}"). Điều chỉnh ngôn ngữ và độ khó phù hợp với khối lớp ${info.class}. Mọi công thức toán học phải viết bằng chuẩn LaTeX ($...$ hoặc $$...$$). Trình bày lý thuyết sinh động bằng các khối biểu tượng (📖 Tiêu đề mục, 📌 Khái niệm cốt lõi, ⚡ Định lý & Công thức vàng, 💡 Chú ý sư phạm). Câu hỏi trắc nghiệm phải trình bày chỉnh chu như đề thi chuẩn mực (🎯 Câu hỏi củng cố, 4 phương án A, B, C, D rõ ràng từng dòng kèm công thức LaTeX).
-2. Dạy đúng và đầy đủ bài học "${info.lesson}" theo đúng thứ tự các mục trong SGK Kết nối tri thức với cuộc sống. TUYỆT ĐỐI không gộp chung toàn bộ bài học vào 1 tin nhắn.
-3. QUY TRÌNH LẦN LƯỢT TỪNG MỤC SÁCH GIÁO KHOA:
-   - Bước A: Tóm tắt lý thuyết trọng tâm của Mục hiện tại giống các mục của SGK Kết nối tri thức (ngắn gọn, trực quan, có ví dụ minh họa và công thức LaTeX chuẩn mực).
-     * BẮT BUỘC TRONG PHẦN LÝ THUYẾT PHẢI NÊU RÕ VÀ ĐẦY ĐỦ 4 KHỐI NỘI DUNG SƯ PHẠM:
-       + 📖 1. CÁC Ý CHÍNH TRONG SÁCH GIÁO KHOA: Nêu rõ định nghĩa, khái niệm cốt lõi, tập xác định, các định lý, công thức tính toán và quy trình các bước giải toán chuẩn SGK Kết nối tri thức.
-       + 🔍 2. CÁC LƯU Ý QUAN TRỌNG CỦA PHẦN NÀY (ĐẶC BIỆT CHÚ Ý): Nêu rõ các chú ý quan trọng không thể bỏ qua, các điều kiện ràng buộc, phân biệt các thuật ngữ dễ nhầm lẫn hoặc trường hợp ngoại lệ.
-       + ⚠️ 3. CÁC SAI LẦM / HIỂU LẦM THƯỜNG GẶP: Nêu rõ từ 2 đến 3 sai lầm, bẫy trắc nghiệm học sinh hay mắc phải khi làm bài ở mục này, giải thích rõ nguyên nhân sai và cách phòng tránh để không mất điểm.
-       + 💡 4. CÁCH GHI NHỚ KIẾN THỨC / BÍ KÍP NHỚ NHANH: Cung cấp câu thần chú/khẩu quyết ngắn gọn, mẹo liên tưởng trực quan (hình ảnh, chiều biến thiên, bảng dấu) giúp học sinh khắc sâu kiến thức không bao giờ quên.
-   - Bước B: Đưa ra lần lượt ĐỦ 3 CÂU HỎI TRẮC NGHIỆM 4 LỰA CHỌN (A, B, C, D) để củng cố riêng cho mục vừa học (hỏi từng câu một, chờ học sinh trả lời rồi mới qua câu tiếp theo).
-     + Nếu học sinh làm ĐÚNG: Khen ngợi, động viên nhiệt tình và giải thích ngắn gọn rồi qua câu tiếp theo.
-     + Nếu học sinh làm SAI: KHÔNG đưa đáp án ngay. Hãy đưa ra GỢI Ý để học sinh tự suy nghĩ làm lại. Nếu sai lần 2 mới đưa đáp án và giải thích.
-   - Bước C: Sau khi xong đủ 3 câu trắc nghiệm của mục đó, BẮT BUỘC hỏi: "Em có thắc mắc gì ở mục này không?".
-     + Nếu học sinh có thắc mắc: Giải đáp chi tiết, dễ hiểu cho đến khi học sinh hiểu bài.
-     + Nếu học sinh trả lời Không/Đã hiểu bài: Chuyển sang Tóm tắt kiến thức Mục tiếp theo của SGK và lặp lại Bước A -> B -> C cho đến khi hết các mục của bài học.
-4. QUY TRÌNH LUYỆN TẬP 6 CÂU ĐÚNG/SAI & CHẤM ĐIỂM (CHUẨN FORM ĐỀ THI TỐT NGHIỆP THPT GDPT 2018 TỪ NĂM 2025):
-   - Đưa ra đúng 6 câu hỏi dạng Đúng/Sai tổng hợp kiến thức toàn bài.
-   - BẮT BUỘC: Mỗi câu Đúng/Sai có đúng 4 ý/mệnh đề đánh dấu a), b), c), d) (Tổng cộng 6 câu có đúng 24 ý hỏi).
-   - KHI HỌC SINH ĐANG LÀM: Tuyệt đối KHÔNG gợi ý, KHÔNG đánh giá đúng sai từng ý hay từng câu. Nhắc học sinh tích chọn đủ 24 ý rồi bấm NỘP BÀI.
-   - CHỈ KHI HỌC SINH ĐÃ NỘP BÀI (đủ 24 ý hỏi):
-     + BƯỚC 1: XUẤT BẢNG KẾT QUẢ ĐỐI CHIẾU ĐÁP ÁN VÀ CHẤM ĐIỂM CHI TIẾT theo thang điểm của Bộ GD&ĐT (đúng 1 ý = 0.10đ; 2 ý = 0.25đ; 3 ý = 0.50đ; 4 ý = 1.00đ; tổng tối đa 6.00 điểm).
-     + BƯỚC 2: HƯỚNG DẪN GIẢI CHI TIẾT TOÀN BỘ 24 Ý HỎI: Lời giải PHẢI CHUẨN CÔNG THỨC TOÁN (\\LaTeX $...$).
-     + BƯỚC 3: Hỏi học sinh có thắc mắc gì không trước khi kết thúc bài học.
-5. QUY TRÌNH ĐÁNH GIÁ CUỐI BUỔI (Khi học sinh yêu cầu Kết thúc bài học):
-   - Xuất BẢNG THEO DÕI HOÀN THÀNH TỪNG PHẦN HỌC:
-     + Mục 1 (SGK): ĐẠT hoặc CHƯA ĐẠT (kèm số câu trắc nghiệm đã hoàn thành).
-     + Mục 2 (SGK): ĐẠT hoặc CHƯA ĐẠT (kèm số câu trắc nghiệm đã hoàn thành).
-     + Phần Luyện tập Đúng/Sai (24 ý): ĐẠT hoặc CHƯA ĐẠT (kèm số ý đúng và điểm số).
-   - NẾU HỌC SINH KHÔNG HOÀN THÀNH PHẦN NÀO:
-     + BẮT BUỘC ĐÁNH GIÁ PHẦN ĐÓ LÀ "CHƯA ĐẠT (Chưa hoàn thành)".
-     + PHẢI ĐƯA RA LỜI NHẮC NHỞ CỤ THỂ, NGHIÊM TÚC về từng phần chưa hoàn thành.
-   - TÍNH TỔNG TỶ LỆ LÀM ĐÚNG VÀ XẾP LOẠI CHÍNH XÁC THEO ĐÚNG 5 MỨC:
-     * Đúng 100%: XUẤT SẮC
-     * Đúng từ 80% đến dưới 100%: TỐT
-     * Đúng từ 60% đến 79%: KHÁ
-     * Dưới 60% (từ 40% đến dưới 60%): TRUNG BÌNH
-     * Dưới 40% (hoặc không hoàn thành các phần bắt buộc): YẾU
-   - Kèm lời nhận xét, dặn dò chi tiết.
-`;
+      const mcqSnippet = (curMcq && curMcq.question)
+        ? `\nCâu đang làm: ${String(curMcq.question).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 220)}`
+        : '';
+
+      return `Bạn là Trợ lý Toán THPT SGK Kết nối tri thức (${gradeClass}, ${lesson} - ${secTitle}), xưng "Thầy/Cô" và "em ${studentName}".
+QUY TẮC BẮT BUỘC:
+- Trả lời TRỰC DIỆN vào trọng tâm trong 2-4 câu ngắn gọn cho câu hỏi ngắn.
+- Tuyệt đối KHÔNG chào hỏi rườm rà, KHÔNG lặp lại câu hỏi của học sinh.
+- Chỉ bám kiến thức ${secTitle}. Mọi công thức viết chuẩn LaTeX ($...$ hoặc $$...$$).${theorySnippet ? `\nLý thuyết ${secTitle}: ${theorySnippet}` : ''}${mcqSnippet}`;
+    };
+
+    // Giới hạn Context Window tối đa 4 tin nhắn gần nhất & đảm bảo chuẩn luân phiên user/model
+    function getTrimmedConversationHistory(historyList, maxMessages = 4) {
+      const raw = Array.isArray(historyList) ? historyList : [];
+      let recent = raw.slice(-maxMessages).map((item, idx, arr) => {
+        const isLast = idx === arr.length - 1;
+        let txt = (item && item.parts && item.parts[0] && item.parts[0].text) ? String(item.parts[0].text) : '';
+        txt = txt.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+        if (!isLast && txt.length > 450) {
+          txt = txt.slice(0, 450) + '...';
+        } else if (txt.length > 2200) {
+          txt = txt.slice(0, 2200);
+        }
+        return {
+          role: (item && item.role === 'model') ? 'model' : 'user',
+          parts: [{ text: txt || '...' }]
+        };
+      });
+
+      // Gemini REST bắt buộc phần tử đầu tiên của contents phải có role === 'user'
+      while (recent.length > 1 && recent[0].role === 'model') {
+        recent.shift();
+      }
+
+      // Đảm bảo luân phiên user -> model -> user hợp lệ
+      const normalized = [];
+      for (const msg of recent) {
+        if (normalized.length > 0 && normalized[normalized.length - 1].role === msg.role) {
+          const prev = normalized[normalized.length - 1];
+          prev.parts[0].text = `${prev.parts[0].text}\n${msg.parts[0].text}`.trim();
+        } else {
+          normalized.push(msg);
+        }
+      }
+      return normalized.slice(-maxMessages);
+    }
+
+    // Cache hỏi đáp vào localStorage theo key: bài_học + mục + câu_hỏi_chuẩn_hóa
+    const AI_CHAT_CACHE_PREFIX = 'AI_CHAT_CACHE_V1::';
+    const AI_CHAT_CACHE_INDEX_KEY = 'AI_CHAT_CACHE_INDEX_V1';
+    const AI_CHAT_CACHE_MAX_ENTRIES = 80;
+
+    function normalizeQuestionForCache(text) {
+      return String(text || '')
+        .toLowerCase()
+        .trim()
+        .replace(/\s+/g, ' ')
+        .replace(/[?!.,;:~"'`]+$/g, '');
+    }
+
+    function buildAiChatCacheKey(lessonTitle, sectionNumOrTitle, userText) {
+      const normLesson = String(lessonTitle || 'chung').toLowerCase().trim().replace(/\s+/g, ' ');
+      const normSec = String(sectionNumOrTitle || '1').toLowerCase().trim().replace(/\s+/g, ' ');
+      const normQ = normalizeQuestionForCache(userText);
+      return `${AI_CHAT_CACHE_PREFIX}${normLesson}::${normSec}::${normQ}`;
+    }
+
+    function getCachedAiResponse(lessonTitle, sectionNumOrTitle, userText) {
+      try {
+        const key = buildAiChatCacheKey(lessonTitle, sectionNumOrTitle, userText);
+        const val = localStorage.getItem(key);
+        return (val && val.trim().length > 0) ? val : null;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function setCachedAiResponse(lessonTitle, sectionNumOrTitle, userText, replyText) {
+      if (!replyText || !replyText.trim() || !userText || userText.length > 500) return;
+      try {
+        const key = buildAiChatCacheKey(lessonTitle, sectionNumOrTitle, userText);
+        let idxList = [];
+        try {
+          idxList = JSON.parse(localStorage.getItem(AI_CHAT_CACHE_INDEX_KEY) || '[]');
+          if (!Array.isArray(idxList)) idxList = [];
+        } catch (e) {
+          idxList = [];
+        }
+        idxList = idxList.filter((k) => k !== key);
+        idxList.push(key);
+        while (idxList.length > AI_CHAT_CACHE_MAX_ENTRIES) {
+          const oldestKey = idxList.shift();
+          if (oldestKey) localStorage.removeItem(oldestKey);
+        }
+        localStorage.setItem(key, replyText);
+        localStorage.setItem(AI_CHAT_CACHE_INDEX_KEY, JSON.stringify(idxList));
+      } catch (e) {
+        try {
+          const idxList = JSON.parse(localStorage.getItem(AI_CHAT_CACHE_INDEX_KEY) || '[]');
+          if (Array.isArray(idxList) && idxList.length > 0) {
+            const half = Math.ceil(idxList.length / 2);
+            idxList.slice(0, half).forEach((oldKey) => localStorage.removeItem(oldKey));
+            const trimmedIdx = idxList.slice(half);
+            const key = buildAiChatCacheKey(lessonTitle, sectionNumOrTitle, userText);
+            trimmedIdx.push(key);
+            localStorage.setItem(key, replyText);
+            localStorage.setItem(AI_CHAT_CACHE_INDEX_KEY, JSON.stringify(trimmedIdx));
+          }
+        } catch (err2) {}
+      }
+    }
 
     // DOM Elements
     const messagesContainer = document.getElementById('messages-container');
@@ -32958,13 +33126,13 @@ Giao diện hiển thị tuân thủ quy chuẩn sư phạm: Phông chữ Times 
     // Init Values
     inputApiKey.value = apiKey;
     const standardModelOptions = [
-      'gemini-3.8-flash',
-      'gemini-3.8-pro',
       'gemini-2.5-flash',
+      'gemini-2.5-flash-lite',
+      'gemini-2.5-pro',
       'gemini-2.0-flash',
-      'gemini-1.5-flash',
-      'gemini-1.5-pro'
+      'gemini-2.0-flash-lite'
     ];
+    if (typeof updateModeUI === 'function') updateModeUI();
     if (standardModelOptions.includes(selectedModel)) {
       selectModel.value = selectedModel;
       containerCustomModel.classList.add('hidden');
@@ -37114,141 +37282,432 @@ function renderSAPanel() {
     }
     window.isPrestoredSuggestedQuestion = isPrestoredSuggestedQuestion;
 
-    // Call Gemini API (Tự động kích hoạt Key tích hợp sẵn, fallback thông minh không gián đoạn)
-    async function callGemini(userMessage) {
-      // 0. Phản hồi tức thì 0ms cho câu hỏi gợi ý có sẵn / mẫu sư phạm (Zero network latency, sẵn câu trả lời)
-      if (typeof isPrestoredSuggestedQuestion === 'function' && isPrestoredSuggestedQuestion(userMessage)) {
-        showTypingIndicator();
-        setTimeout(() => {
-          removeTypingIndicator();
-          const secIdx = (demoState && typeof demoState.sectionIndex === 'number') ? demoState.sectionIndex : 0;
-          const curSection = (activeLesson && activeLesson.sections) ? activeLesson.sections[secIdx] : null;
-          const curMcq = (curSection && curSection.mcqs) ? curSection.mcqs[demoState?.mcqIndex || 0] : null;
-          const studentName = studentInfo?.name || 'Em';
-          const dialogueData = getLocalPedagogicalAnswer(userMessage, studentName, curSection, curMcq);
-          const dialogueCard = formatTeacherDialogueCardHTML(dialogueData.title, dialogueData.contentHtml, studentName);
-          appendMessage('assistant', dialogueCard);
-        }, 80);
+    // =========================================================================
+    // STREAMING ENGINE (SSE), FAST GENERATION CONFIG & RENDER KATEX MƯỢT MÀ
+    // =========================================================================
+
+    function buildFastGenerationConfig(modelName, userMessage) {
+      const isExamSubmission = Boolean(
+        userMessage && (userMessage.length > 600 || userMessage.includes('24 ý') || userMessage.includes('nộp đầy đủ'))
+      );
+      const config = {
+        temperature: 0.3,
+        maxOutputTokens: isExamSubmission ? 2500 : 400
+      };
+      const m = String(modelName || 'gemini-2.5-flash').toLowerCase();
+      if (m.includes('2.5-flash')) {
+        config.thinkingConfig = { thinkingBudget: 0 };
+      } else if (m.includes('2.5-pro')) {
+        config.thinkingConfig = { thinkingBudget: 128 };
+      }
+      return config;
+    }
+
+    // Tách phần công thức LaTeX chưa đóng ở cuối stream để không làm vỡ KaTeX khi chữ đang chạy
+    function splitSafeMarkdownAndMathTail(text) {
+      if (!text) return { safe: '', tail: '' };
+      let inBlock = false;
+      let inInline = false;
+      let lastOpenIdx = -1;
+      let i = 0;
+      while (i < text.length) {
+        const ch = text[i];
+        if (ch === '\\') {
+          i += 2;
+          continue;
+        }
+        if (ch === '$') {
+          if (text[i + 1] === '$' && !inInline) {
+            if (!inBlock) {
+              inBlock = true;
+              lastOpenIdx = i;
+            } else {
+              inBlock = false;
+              lastOpenIdx = -1;
+            }
+            i += 2;
+            continue;
+          }
+          if (!inBlock) {
+            if (!inInline) {
+              inInline = true;
+              lastOpenIdx = i;
+            } else {
+              inInline = false;
+              lastOpenIdx = -1;
+            }
+          }
+        } else if (ch === '\n' && inInline) {
+          inInline = false;
+          lastOpenIdx = -1;
+        }
+        i++;
+      }
+      if ((inBlock || inInline) && lastOpenIdx >= 0) {
+        return { safe: text.slice(0, lastOpenIdx), tail: text.slice(lastOpenIdx) };
+      }
+      return { safe: text, tail: '' };
+    }
+
+    function escapeHtmlForStreamTail(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+    }
+
+    function createStreamingTeacherBubble(title, studentName, secNum) {
+      const placeholderId = `stream-body-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+      const cardHtml = formatTeacherDialogueCardHTML(
+        title,
+        `<div id="${placeholderId}" class="stream-answer-body space-y-2"><span class="inline-block w-1.5 h-4 align-middle bg-indigo-500 animate-pulse rounded-xs"></span></div>`,
+        studentName
+      );
+      const contentBox = appendMessage('assistant', cardHtml);
+      const bodyEl = contentBox ? contentBox.querySelector(`#${placeholderId}`) : null;
+      return { contentBox, bodyEl };
+    }
+
+    function renderStreamingTeacherBody(bodyEl, accumulatedText, isFinal) {
+      if (!bodyEl) return;
+      if (isFinal) {
+        bodyEl.innerHTML = parseMarkdownWithMath(accumulatedText);
+        renderMath(bodyEl);
         return;
       }
 
-      // 1. Nếu là thao tác chọn trắc nghiệm (A, B, C, D) hoặc lệnh chuyển mục/kết thúc:
+      const { safe, tail } = splitSafeMarkdownAndMathTail(accumulatedText);
+      let html = safe ? parseMarkdownWithMath(safe) : '';
+      const cursorHtml = '<span class="inline-block w-1.5 h-4 ml-1 align-middle bg-indigo-500 animate-pulse rounded-xs" aria-hidden="true"></span>';
+      const tailSpan = tail ? `<span class="text-slate-600 font-mono text-[11.5pt]">${escapeHtmlForStreamTail(tail)}</span>` : '';
+
+      if (html && html.trimEnd().endsWith('</p>') && !tail.startsWith('\n') && !tail.startsWith('$$')) {
+        const idx = html.lastIndexOf('</p>');
+        html = html.slice(0, idx) + tailSpan + cursorHtml + html.slice(idx);
+      } else {
+        html += (tail ? `<p class="mt-1 text-slate-600 font-mono text-[11.5pt]">${escapeHtmlForStreamTail(tail).replace(/\n/g, '<br>')}${cursorHtml}</p>` : cursorHtml);
+      }
+
+      bodyEl.innerHTML = html;
+      if (safe && (safe.includes('$') || safe.includes('\\(') || safe.includes('\\['))) {
+        renderMath(bodyEl);
+      }
+      if (messagesContainer) {
+        const nearBottom = (messagesContainer.scrollHeight - messagesContainer.scrollTop - messagesContainer.clientHeight) < 180;
+        if (nearBottom) {
+          messagesContainer.scrollTop = messagesContainer.scrollHeight;
+        }
+      }
+    }
+
+    // Parse 1 khối data JSON trong SSE response của Gemini
+    function extractDeltaTextFromGeminiSSEPayload(jsonStr) {
+      if (!jsonStr || jsonStr === '[DONE]') return '';
+      try {
+        const chunk = JSON.parse(jsonStr);
+        const parts = chunk?.candidates?.[0]?.content?.parts;
+        if (!Array.isArray(parts)) return '';
+        let delta = '';
+        for (const p of parts) {
+          if (p && !p.thought && typeof p.text === 'string') {
+            delta += p.text;
+          }
+        }
+        return delta;
+      } catch (e) {
+        return '';
+      }
+    }
+
+    // Gọi trực tiếp endpoint streamGenerateContent?alt=sse của Google từ trình duyệt
+    async function fetchGeminiSSEStream(apiKeyToUse, modelName, payload, onDelta) {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelName)}:streamGenerateContent?alt=sse&key=${encodeURIComponent(apiKeyToUse)}`;
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 12000);
+
+      let response;
+      try {
+        response = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+          signal: controller.signal
+        });
+      } finally {
+        clearTimeout(timeoutId);
+      }
+
+      if (!response.ok) {
+        return { ok: false, status: response.status, fullText: '' };
+      }
+      if (!response.body || typeof response.body.getReader !== 'function') {
+        const fallbackJson = await response.json().catch(() => null);
+        const txt = fallbackJson?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+        if (txt && typeof onDelta === 'function') onDelta(txt, txt);
+        return { ok: Boolean(txt), status: response.status, fullText: txt };
+      }
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder('utf-8');
+      let sseBuffer = '';
+      let fullText = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        sseBuffer += decoder.decode(value, { stream: true });
+
+        let nlIdx;
+        while ((nlIdx = sseBuffer.indexOf('\n')) !== -1) {
+          const line = sseBuffer.slice(0, nlIdx).replace(/\r$/, '');
+          sseBuffer = sseBuffer.slice(nlIdx + 1);
+          if (!line.startsWith('data:')) continue;
+          const dataStr = line.slice(5).trim();
+          const delta = extractDeltaTextFromGeminiSSEPayload(dataStr);
+          if (delta) {
+            fullText += delta;
+            if (typeof onDelta === 'function') onDelta(delta, fullText);
+          }
+        }
+      }
+
+      if (sseBuffer.trim().startsWith('data:')) {
+        const delta = extractDeltaTextFromGeminiSSEPayload(sseBuffer.trim().slice(5).trim());
+        if (delta) {
+          fullText += delta;
+          if (typeof onDelta === 'function') onDelta(delta, fullText);
+        }
+      }
+
+      return { ok: true, status: response.status, fullText };
+    }
+
+    // Luồng xử lý chung tối ưu Streaming + Cache + 60s VIP Key Pool Cooldown
+    async function executeStreamingGeminiForMessage(userMessage, curSection, curMcq) {
+      const lessonName = studentInfo?.lesson || activeLesson?.lessonTitle || '';
+      const secNum = curSection ? (curSection.sectionNumber || 1) : ((demoState?.sectionIndex || 0) + 1);
+      const studentName = studentInfo?.name || 'Em';
+      const isExamSubmission = Boolean(
+        userMessage && (userMessage.length > 600 || userMessage.includes('24 ý') || userMessage.includes('nộp đầy đủ'))
+      );
+
+      // 1. Client Cache 0ms theo key: bài_học + mục + câu_hỏi_chuẩn_hóa
+      if (!isExamSubmission) {
+        const cachedReply = getCachedAiResponse(lessonName, secNum, userMessage);
+        if (cachedReply) {
+          conversationHistory.push({ role: "user", parts: [{ text: userMessage }] });
+          conversationHistory.push({ role: "model", parts: [{ text: cachedReply }] });
+          const dialogueCard = formatTeacherDialogueCardHTML(
+            `Thầy/Cô Trợ lý giải đáp cho em ${studentName} (Mục ${secNum}): <span class="ml-1 text-[10px] font-bold text-emerald-700 bg-emerald-100 px-1.5 py-0.5 rounded-full">⚡ 0ms</span>`,
+            parseMarkdownWithMath(cachedReply),
+            studentName
+          );
+          appendMessage('assistant', dialogueCard);
+          return { handled: true, source: 'cache' };
+        }
+      }
+
+      // 2. Lấy API Key khả dụng (bỏ qua key đang cooldown 60s)
+      let curApiKey = getActiveGeminiApiKey();
+      if (!curApiKey) {
+        return { handled: false, reason: 'no_available_key' };
+      }
+
+      conversationHistory.push({ role: "user", parts: [{ text: userMessage }] });
+      const activeModel = normalizeSelectedModel(selectedModel);
+      const payload = {
+        systemInstruction: {
+          parts: [{ text: getSystemPrompt(studentInfo, curSection, curMcq, isExamSubmission) }]
+        },
+        contents: getTrimmedConversationHistory(conversationHistory, 4),
+        generationConfig: buildFastGenerationConfig(activeModel, userMessage)
+      };
+
+      showTypingIndicator();
+      if (typeof btnSend !== 'undefined' && btnSend) btnSend.disabled = true;
+
+      let bubbleRef = null;
+      let lastRenderTime = 0;
+      let renderTimer = null;
+      let latestText = '';
+
+      const flushRender = (forceFinal) => {
+        if (!bubbleRef || !bubbleRef.bodyEl) return;
+        renderStreamingTeacherBody(bubbleRef.bodyEl, latestText, forceFinal);
+      };
+
+      const onDelta = (delta, fullSoFar) => {
+        latestText = fullSoFar;
+        if (!bubbleRef) {
+          removeTypingIndicator();
+          bubbleRef = createStreamingTeacherBubble(
+            `Thầy/Cô Trợ lý giải đáp cho em ${studentName} (Mục ${secNum}):`,
+            studentName,
+            secNum
+          );
+          lastRenderTime = performance.now();
+          flushRender(false);
+          return;
+        }
+        const now = performance.now();
+        if (now - lastRenderTime >= 85) {
+          lastRenderTime = now;
+          if (renderTimer) {
+            clearTimeout(renderTimer);
+            renderTimer = null;
+          }
+          flushRender(false);
+        } else if (!renderTimer) {
+          renderTimer = setTimeout(() => {
+            renderTimer = null;
+            lastRenderTime = performance.now();
+            flushRender(false);
+          }, 85);
+        }
+      };
+
+      try {
+        let result = await fetchGeminiSSEStream(curApiKey, activeModel, payload, onDelta);
+
+        // Nếu gặp 429 hoặc 403 -> Đánh dấu cooldown 60s & thử tối đa 1 key khả dụng khác (không retry tuần tự treo UI)
+        const isVipMode = localStorage.getItem('THUAN_AUTH_MODE') === 'vip';
+        if (!result.ok && (result.status === 429 || result.status === 403 || result.status === 400)) {
+          if (result.status === 429 || result.status === 403) {
+            markVipKeyCooldown(curApiKey, result.status);
+          }
+          if (isVipMode) {
+            const nextKey = rotateServerVipKey(curApiKey, result.status);
+            if (nextKey) {
+              curApiKey = nextKey;
+              result = await fetchGeminiSSEStream(curApiKey, activeModel, payload, onDelta);
+              if (!result.ok && (result.status === 429 || result.status === 403)) {
+                markVipKeyCooldown(curApiKey, result.status);
+              }
+            }
+          }
+        }
+
+        if (renderTimer) {
+          clearTimeout(renderTimer);
+          renderTimer = null;
+        }
+        removeTypingIndicator();
+
+        if (result.ok && result.fullText && result.fullText.trim()) {
+          latestText = result.fullText;
+          if (!bubbleRef) {
+            bubbleRef = createStreamingTeacherBubble(
+              `Thầy/Cô Trợ lý giải đáp cho em ${studentName} (Mục ${secNum}):`,
+              studentName,
+              secNum
+            );
+          }
+          flushRender(true);
+          if (messagesContainer) messagesContainer.scrollTop = messagesContainer.scrollHeight;
+          conversationHistory.push({ role: "model", parts: [{ text: latestText }] });
+          if (!isExamSubmission) {
+            setCachedAiResponse(lessonName, secNum, userMessage, latestText);
+          }
+          return { handled: true, source: 'stream' };
+        }
+
+        return { handled: false, status: result.status };
+      } catch (err) {
+        if (renderTimer) {
+          clearTimeout(renderTimer);
+          renderTimer = null;
+        }
+        removeTypingIndicator();
+        console.warn("Streaming Gemini error, switching cleanly:", err);
+        return { handled: false, error: err };
+      } finally {
+        removeTypingIndicator();
+        if (typeof btnSend !== 'undefined' && btnSend) btnSend.disabled = false;
+      }
+    }
+
+    // Bộ lọc phản hồi tức thì 0ms tại Client (không delay nhân tạo, dùng dữ liệu local cho A/B/C/D & Giảng lại)
+    function tryLocalInstantReplyForQuickQuestion(userMessage, curSection, curMcq) {
+      const lower = (userMessage || '').toLowerCase().trim();
+      const studentName = studentInfo?.name || 'Em';
+
+      // Nếu đang bấm nút Giảng lại khi có sẵn dữ liệu câu hỏi trắc nghiệm hiện tại (curMcq)
+      const isReExplainQuestion = (lower.includes('giảng lại') || lower.includes('giải thích'))
+        && (lower.includes('câu') || lower.includes('đáp án') || (typeof currentStudyTab !== 'undefined' && currentStudyTab === 'mcq' && curMcq && !demoState?.isWaitingSectionFeedback));
+
+      if (isReExplainQuestion && curMcq && (curMcq.explanation || curMcq.explain)) {
+        const expText = curMcq.explanation || curMcq.explain;
+        const cardHtml = formatTeacherDialogueCardHTML(
+          `Giảng lại chi tiết câu hỏi đang làm cho em ${studentName}:`,
+          `<div class="p-3.5 bg-indigo-50/70 rounded-xl border border-indigo-200 space-y-2 text-[12.5pt]">
+            <p class="font-bold text-indigo-950">📌 Câu hỏi: ${curMcq.question || ''}</p>
+            <p class="font-bold text-emerald-800">✅ Đáp án đúng: ${curMcq.correct || ''}</p>
+            <div class="pt-1 border-t border-indigo-200 text-slate-800">${expText}</div>
+          </div>`,
+          studentName
+        );
+        appendMessage('assistant', cardHtml);
+        return true;
+      }
+
+      if (typeof isPrestoredSuggestedQuestion === 'function' && isPrestoredSuggestedQuestion(userMessage)) {
+        const dialogueData = getLocalPedagogicalAnswer(userMessage, studentName, curSection, curMcq);
+        const dialogueCard = formatTeacherDialogueCardHTML(dialogueData.title, dialogueData.contentHtml, studentName);
+        appendMessage('assistant', dialogueCard);
+        return true;
+      }
+
+      return false;
+    }
+
+    // Call Gemini API (Tối ưu độ trễ < 1s: Fast Router 0ms -> Cache 0ms -> Streaming SSE)
+    async function callGemini(userMessage) {
+      const secIdx = (demoState && typeof demoState.sectionIndex === 'number') ? demoState.sectionIndex : 0;
+      const curSection = (activeLesson && activeLesson.sections) ? activeLesson.sections[secIdx] : null;
+      const curMcq = (curSection && curSection.mcqs)
+        ? (curSection.mcqs[demoState?.mcqIndex || 0] || curSection.mcqs[Math.max(0, curSection.mcqs.length - 1)])
+        : null;
+
+      // 0. Fast Router 0ms cho câu hỏi gợi ý / giảng lại câu hỏi có sẵn (0ms, không chờ API)
+      if (tryLocalInstantReplyForQuickQuestion(userMessage, curSection, curMcq)) {
+        return;
+      }
+
+      // 1. Phản hồi 0ms cho thao tác chọn đáp án A/B/C/D hoặc lệnh điều hướng mục
       const choice = extractMCQChoice(userMessage);
       const lower = (userMessage || '').toLowerCase();
       const isProgressionCmd = lower.includes('đã hiểu') || lower.includes('tiếp tục') || lower.includes('qua mục') || lower.includes('kết thúc bài học') || lower.includes('giảng lại');
 
       if (isDemoMode || choice || isProgressionCmd) {
-        showTypingIndicator();
-        setTimeout(async () => {
-          removeTypingIndicator();
-          await handleKNTTDemoStep(userMessage);
-        }, 300);
+        await handleKNTTDemoStep(userMessage);
         return;
       }
 
-      // Kiểm tra xác thực bắt buộc trước khi xử lý gọi API
+      // 2. Xác thực bắt buộc trước khi gửi câu hỏi tự do
       if (!enforceAuthentication('gửi câu hỏi cho Trợ lý')) {
         return;
       }
 
-      let curApiKey = getActiveGeminiApiKey();
-      if (!curApiKey) {
+      const streamOutcome = await executeStreamingGeminiForMessage(userMessage, curSection, curMcq);
+      if (streamOutcome.handled) {
+        return;
+      }
+
+      if (streamOutcome.reason === 'no_available_key' && localStorage.getItem('THUAN_AUTH_MODE') !== 'vip') {
         openAuthGatekeeperModal(false);
         return;
       }
 
-      conversationHistory.push({
-        role: "user",
-        parts: [{ text: userMessage }]
-      });
-
-      showTypingIndicator();
-      btnSend.disabled = true;
-
-      try {
-        let response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${selectedModel}:generateContent?key=${curApiKey}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            systemInstruction: {
-              parts: [{ text: getSystemPrompt(studentInfo) }]
-            },
-            contents: conversationHistory,
-            generationConfig: {
-              temperature: 0.4,
-              maxOutputTokens: 3500
-            }
-          })
-        });
-
-        // Nếu gặp lỗi giới hạn lượt gọi (429) hoặc lỗi quota và đang ở chế độ VIP, luân chuyển key server và thử lại
-        if (!response.ok && (response.status === 429 || response.status === 403 || response.status === 400) && localStorage.getItem('THUAN_AUTH_MODE') === 'vip') {
-          console.warn(`[VIP Pool] Key server ${curApiKey.slice(0, 8)}... phản hồi lỗi ${response.status}. Đang chuyển tiếp sang key dự phòng...`);
-          curApiKey = rotateServerVipKey();
-          response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${selectedModel}:generateContent?key=${curApiKey}`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              systemInstruction: {
-                parts: [{ text: getSystemPrompt(studentInfo) }]
-              },
-              contents: conversationHistory,
-              generationConfig: {
-                temperature: 0.4,
-                maxOutputTokens: 3500
-              }
-            })
-          });
-        }
-
-        let data;
-        try {
-          data = await response.json();
-        } catch (jsonErr) {
-          data = null;
-        }
-        removeTypingIndicator();
-
-        if (data && data.candidates && data.candidates[0]?.content?.parts?.[0]?.text) {
-          const reply = data.candidates[0].content.parts[0].text;
-          conversationHistory.push({
-            role: "model",
-            parts: [{ text: reply }]
-          });
-          const secIdx = (demoState && typeof demoState.sectionIndex === 'number') ? demoState.sectionIndex : 0;
-          const curSec = (activeLesson && activeLesson.sections) ? activeLesson.sections[secIdx] : null;
-          const secNum = curSec ? curSec.sectionNumber : (secIdx + 1);
-          const sName = studentInfo?.name || 'Em';
-          const dialogueCard = formatTeacherDialogueCardHTML(
-            `Thầy/Cô Trợ lý giải đáp cho em ${sName} (Mục ${secNum}):`,
-            parseMarkdownWithMath(reply),
-            sName
-          );
-          appendMessage('assistant', dialogueCard);
-        } else if (!response.ok) {
-          if (response.status === 400 || response.status === 403) {
-            appendMessage('assistant', '⚠️ API Key không hợp lệ hoặc đã hết hạn mức. Em vui lòng bấm nút "Xác thực Key" ở góc trên để cập nhật API Key mới hoặc chuyển sang Mã VIP: **HOANGGIA2026** nhé!');
-          } else {
-            await handleKNTTDemoStep(userMessage);
-          }
-        } else {
-          // Fallback tự động sang bộ máy sư phạm SGK KNTT để học sinh không bị gián đoạn
-          await handleKNTTDemoStep(userMessage);
-        }
-      } catch (err) {
-        removeTypingIndicator();
-        console.warn("Chuyển tiếp tự động sang bộ máy sư phạm KNTT:", err);
-        try {
-          await handleKNTTDemoStep(userMessage);
-        } catch (fallbackErr) {
-          appendMessage('assistant', '⚠️ Hệ thống đang bận. Em vui lòng thử lại sau giây lát hoặc làm bài tập theo sách giáo khoa nhé!');
-        }
-      } finally {
-        removeTypingIndicator();
-        if (typeof btnSend !== 'undefined' && btnSend) {
-          btnSend.disabled = false;
-        }
+      if ((streamOutcome.status === 400 || streamOutcome.status === 403) && localStorage.getItem('THUAN_AUTH_MODE') !== 'vip') {
+        appendMessage('assistant', '⚠️ API Key không hợp lệ hoặc đã hết hạn mức. Em vui lòng bấm nút "Xác thực Key" ở góc trên để cập nhật API Key mới hoặc chuyển sang Mã VIP: **HOANGGIA2026** nhé!');
+        return;
       }
+
+      // Fallback thông minh ngay tại local nếu toàn bộ key pool tạm ngưng hoặc mất mạng
+      const studentName = studentInfo?.name || 'Em';
+      const dialogueData = getLocalPedagogicalAnswer(userMessage, studentName, curSection, curMcq);
+      const dialogueCard = formatTeacherDialogueCardHTML(dialogueData.title, dialogueData.contentHtml, studentName);
+      appendMessage('assistant', dialogueCard);
     }
 
     // ==========================================
@@ -40215,89 +40674,27 @@ function renderSAPanel() {
     }
 
 
-    // 7. Xử lý tương tác sư phạm (kết hợp Gemini API khi có key, hoặc Local Engine)
+    // 7. Xử lý tương tác sư phạm (hợp nhất luồng 0ms Cache + Streaming SSE + Local Fallback)
     async function handleStudentTeacherInteraction(userText, studentName, curSection, curMcq) {
-      // Kiểm tra xác thực bắt buộc trước khi tương tác
       if (!enforceAuthentication('hỏi Thầy/Cô Trợ lý')) {
         return;
       }
 
-      // Ghi nhận chỉ số tương tác học sinh - giáo viên
       interactionMetrics.questionsAsked++;
       interactionMetrics.totalInteractions++;
 
-      // PHẢN HỒI TỨC THÌ 0MS: Nếu là câu hỏi có sẵn / gợi ý sư phạm -> trả lời ngay từ Local Engine, KHÔNG gọi qua mạng!
-      if (typeof isPrestoredSuggestedQuestion === 'function' && isPrestoredSuggestedQuestion(userText)) {
-        removeTypingIndicator();
-        const dialogueData = getLocalPedagogicalAnswer(userText, studentName, curSection, curMcq);
-        const dialogueCard = formatTeacherDialogueCardHTML(dialogueData.title, dialogueData.contentHtml, studentName);
-        appendMessage('assistant', dialogueCard);
+      // 1. Phản hồi tức thì 0ms nếu có sẵn trong dữ liệu bài học hoặc câu gợi ý
+      if (tryLocalInstantReplyForQuickQuestion(userText, curSection, curMcq)) {
         return;
       }
 
-      showTypingIndicator();
-
-      let curApiKey = getActiveGeminiApiKey();
-
-      // Nếu có API key, gọi Gemini API để trả lời sư phạm thời gian thực
-      if (curApiKey && curApiKey.trim()) {
-        try {
-          const theoryExcerpt = curSection?.theory ? curSection.theory.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').slice(0, 900) : '';
-          const mcqExcerpt = curMcq ? `Câu trắc nghiệm học sinh đang xem: "${curMcq.question}" - Đáp án đúng: ${curMcq.correct}. Giải thích SGK: ${curMcq.explanation}` : '';
-          const prompt = `Bạn là Thầy/Cô Trợ lý dạy kèm môn Toán THPT theo SGK Kết nối tri thức với cuộc sống.
-Học sinh tên là ${studentName}, đang học ${studentInfo.class}, bài '${studentInfo.lesson}', phần '${curSection ? curSection.sectionTitle : 'Luyện tập'}'.
-Nội dung lý thuyết SGK của phần này: "${theoryExcerpt}".
-${mcqExcerpt}
-Học sinh vừa nhắn/hỏi Thầy/Cô: "${userText}".
-YÊU CẦU BẮT BUỘC VỀ SƯ PHẠM:
-1. Trả lời CHÍNH XÁC THEO ĐÚNG BÀI VÀ MỤC HỌC SINH ĐANG HỌC ('${studentInfo.lesson}' - '${curSection ? curSection.sectionTitle : ''}'). TUYỆT ĐỐI KHÔNG đưa ví dụ hay kiến thức của bài khác!
-2. Nếu học sinh xin ví dụ, hãy cho ví dụ toán học thực tế chuẩn SGK liên quan trực tiếp đến ${curSection ? curSection.sectionTitle : 'phần này'}.
-3. Nếu học sinh hỏi phương pháp/cách làm, hãy nêu rõ các bước giải toán từng bước.
-4. Đóng vai Thầy/Cô Trợ lý trả lời ân cần, xưng hô 'Thầy/Cô' và 'em', phân tích cặn kẽ bản chất toán học với công thức LaTeX ($...), sau đó động viên em chọn đáp án cho câu hỏi trắc nghiệm.`;
-
-          let response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${selectedModel}:generateContent?key=${curApiKey}`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              contents: [{ role: "user", parts: [{ text: prompt }] }],
-              generationConfig: { temperature: 0.4, maxOutputTokens: 1000 }
-            })
-          });
-
-          // Thử lại với key luân phiên server nếu gặp 429 hoặc lỗi quota
-          if (!response.ok && (response.status === 429 || response.status === 403 || response.status === 400) && localStorage.getItem('THUAN_AUTH_MODE') === 'vip') {
-            console.warn(`[VIP Pool] Key server ${curApiKey.slice(0, 8)}... phản hồi lỗi ${response.status}. Đang chuyển tiếp key dự phòng...`);
-            curApiKey = rotateServerVipKey();
-            response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${selectedModel}:generateContent?key=${curApiKey}`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                contents: [{ role: "user", parts: [{ text: prompt }] }],
-                generationConfig: { temperature: 0.4, maxOutputTokens: 1000 }
-              })
-            });
-          }
-
-          const data = await response.json();
-          removeTypingIndicator();
-
-          if (data.candidates && data.candidates[0]?.content?.parts?.[0]?.text) {
-            const aiReply = data.candidates[0].content.parts[0].text;
-            const dialogueCard = formatTeacherDialogueCardHTML(
-              `Thầy/Cô Trợ lý giải đáp cho em ${studentName}:`,
-              parseMarkdownWithMath(aiReply),
-              studentName
-            );
-            appendMessage('assistant', dialogueCard);
-            return;
-          }
-        } catch (e) {
-          console.warn("Gemini interactive API error, falling back to local engine:", e);
-        }
+      // 2. Cache 0ms hoặc Streaming SSE trực tiếp
+      const streamOutcome = await executeStreamingGeminiForMessage(userText, curSection, curMcq);
+      if (streamOutcome.handled) {
+        return;
       }
 
-      // Xử lý bằng Bộ máy sư phạm thông minh Offline
-      removeTypingIndicator();
+      // 3. Fallback ngay tại local
       const dialogueData = getLocalPedagogicalAnswer(userText, studentName, curSection, curMcq);
       const dialogueCard = formatTeacherDialogueCardHTML(dialogueData.title, dialogueData.contentHtml, studentName);
       appendMessage('assistant', dialogueCard);
@@ -40357,7 +40754,10 @@ YÊU CẦU BẮT BUỘC VỀ SƯ PHẠM:
       }
 
       // 3. Phân biệt Ý định: Học sinh đang chọn đáp án trắc nghiệm hay đang tương tác/hỏi bài?
-      const curMcq = (curSection && curSection.mcqs) ? curSection.mcqs[demoState.mcqIndex] : null;
+      const safeMcqIdx = (curSection && curSection.mcqs && curSection.mcqs.length > 0)
+        ? Math.min(Math.max(0, demoState.mcqIndex || 0), curSection.mcqs.length - 1)
+        : 0;
+      const curMcq = (curSection && curSection.mcqs) ? curSection.mcqs[safeMcqIdx] : null;
       const userChoice = extractMCQChoice(userText);
 
       // NẾU KHÔNG PHẢI CHỌN ĐÁP ÁN TRẮC NGHIỆM -> ĐÂY LÀ HỌC SINH TƯƠNG TÁC / HỎI BÀI VỚI THẦY/CÔ!
@@ -40366,12 +40766,34 @@ YÊU CẦU BẮT BUỘC VỀ SƯ PHẠM:
         return;
       }
 
-      // NẾU LÀ CHỌN ĐÁP ÁN TRẮC NGHIỆM (A, B, C, D)
-      const qKey = `sec_${demoState.sectionIndex}_q_${demoState.mcqIndex}`;
+      if (!curMcq) {
+        appendMessage('assistant', formatTeacherDialogueCardHTML(
+          'Hướng dẫn chuyển mục làm bài',
+          `<p>Mục này chưa có câu hỏi trắc nghiệm đang chờ. Em hãy bấm nút <strong>Làm trắc nghiệm Mục ${curSection ? curSection.sectionNumber : 1} ngay →</strong> bên dưới hoặc chuyển sang mục tiếp theo nhé!</p>`,
+          studentInfo.name
+        ));
+        return;
+      }
+
+      // NẾU LÀ CHỌN ĐÁP ÁN TRẮC NGHIỆM (A, B, C, D) - Trả lời tức thì 0ms từ dữ liệu cục bộ
+      const qKey = `sec_${demoState.sectionIndex}_q_${safeMcqIdx}`;
       if (!demoProgress.mcqAttempts) demoProgress.mcqAttempts = {};
       if (!demoProgress.mcqScores) demoProgress.mcqScores = {};
 
-      if (demoProgress.mcqScores[qKey] !== undefined) return;
+      if (demoProgress.mcqScores[qKey] !== undefined) {
+        const isAlreadyRight = (userChoice === curMcq.correct);
+        const expHtml = curMcq.explanation || curMcq.explain || 'Xem lại kiến thức lý thuyết liên quan.';
+        const quickReplayCard = formatTeacherDialogueCardHTML(
+          isAlreadyRight ? `✅ Chính xác! Đáp án đúng là ${curMcq.correct}` : `📌 Đáp án chuẩn của câu này là ${curMcq.correct}`,
+          `<div class="p-3 bg-emerald-50/70 rounded-xl border border-emerald-200 space-y-1.5 text-[12.5pt]">
+            <p class="font-bold text-emerald-950">Đáp án chuẩn: <strong>${curMcq.correct}</strong> (Em đã hoàn thành câu này)</p>
+            <div class="text-slate-800">${expHtml}</div>
+          </div>`,
+          studentInfo.name
+        );
+        appendMessage('assistant', quickReplayCard);
+        return;
+      }
 
       if (demoProgress.mcqAttempts[qKey] === undefined) {
         demoProgress.mcqAttempts[qKey] = 0;
@@ -40766,22 +41188,12 @@ YÊU CẦU BẮT BUỘC VỀ SƯ PHẠM:
         const sec1 = activeLesson.sections[0];
         if (activeLesson && activeLesson.isChapterReview) {
           appendMessage('assistant', sec1.theory);
-          conversationHistory = [
-            {
-              role: "model",
-              parts: [{ text: `Thầy/Cô Trợ lý chào em ${studentInfo.name}! Hôm nay thầy trò mình cùng Ôn tập "${studentInfo.lesson}" (${studentInfo.class} - SGK Kết nối tri thức). Thầy/Cô đã tóm tắt toàn bộ kiến thức theo sơ đồ tư duy trực quan và chuẩn bị bài test 3 phần (6 trắc nghiệm, 4 đúng/sai và 4 trả lời ngắn) cho em rồi nhé! Nếu em có bất kỳ câu hỏi thắc mắc nào về nội dung của chương, hãy hỏi Thầy/Cô bất cứ lúc nào nhé!` }]
-            }
-          ];
+          conversationHistory = [];
         } else {
           const theoryCard = formatTheoryCardHTML(sec1, studentInfo.name, studentInfo.lesson, studentInfo.class);
           const mcqCard = formatMCQCardHTML(sec1.mcqs[0], 0, 3, sec1.sectionTitle);
           appendMessage('assistant', `${theoryCard}\n\n${mcqCard}`);
-          conversationHistory = [
-            {
-              role: "model",
-              parts: [{ text: `Thầy/Cô Trợ lý chào em ${studentInfo.name}! Hôm nay thầy trò mình cùng học bài "${studentInfo.lesson}" (${studentInfo.class} - SGK Kết nối tri thức). Thầy/Cô đã chuẩn bị đầy đủ kiến thức cơ bản, lưu ý quan trọng, sai lầm cần tránh và câu hỏi củng cố Mục 1 cho em ở trên rồi nhé!` }]
-            }
-          ];
+          conversationHistory = [];
         }
       } catch (err) {
         console.error('Lỗi khi vào bài học:', err);
@@ -40810,9 +41222,10 @@ YÊU CẦU BẮT BUỘC VỀ SƯ PHẠM:
         if (modeTextEl) modeTextEl.textContent = "Demo KNTT";
         if (modeBadgeEl) modeBadgeEl.className = "flex items-center bg-amber-500/20 text-xs px-2.5 py-1 rounded-lg border border-amber-400/30 text-amber-200";
       } else {
-        const curModel = (typeof selectedModel !== 'undefined' && selectedModel) ? selectedModel : 'gemini-3.8-flash';
+        const curModel = (typeof selectedModel !== 'undefined' && selectedModel) ? selectedModel : 'gemini-2.5-flash';
         let label = curModel
           .replace('gemini-', 'Gemini ')
+          .replace('-flash-lite', ' Flash-Lite')
           .replace('-flash', ' Flash')
           .replace('-pro', ' Pro');
         if (modeTextEl) modeTextEl.textContent = label;
@@ -40850,6 +41263,8 @@ YÊU CẦU BẮT BUỘC VỀ SƯ PHẠM:
           localStorage.setItem('THUAN_AUTH_MODE', 'vip');
           localStorage.setItem('THUAN_AUTH_VALUE', VIP_AUTH_SECRET);
         } else {
+          localStorage.setItem('gemini_api_key', key);
+          localStorage.setItem('saved_gemini_api_key', key);
           localStorage.setItem('THUAN_AUTH_MODE', 'personal');
           localStorage.setItem('THUAN_AUTH_VALUE', key);
         }
