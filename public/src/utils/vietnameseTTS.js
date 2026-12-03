@@ -31,6 +31,7 @@
   var STORAGE_FPT_KEY = 'FPT_TTS_API_KEY';
 
   var audioCache = new Map(); // cacheKey -> objectUrl | remoteUrl
+  var edgeFetchPromises = new Map(); // cacheKey -> Promise<string>
   var state = {
     gender: 'male',
     rate: DEFAULT_RATE,
@@ -552,6 +553,7 @@
         }
         audio.onplaying = null;
         audio.ontimeupdate = null;
+        audio.onloadedmetadata = null;
         audio.ondurationchange = null;
         audio.onended = null;
         audio.onerror = null;
@@ -633,6 +635,7 @@
       };
 
       audio.ontimeupdate = emitProgress;
+      audio.onloadedmetadata = emitProgress;
       audio.ondurationchange = emitProgress;
 
       audio.onended = function () {
@@ -714,6 +717,50 @@
     return true;
   }
 
+  function fetchEdgeChunkObjectUrl(chunk, profile) {
+    var cacheKey = 'edge:' + profile.edgeVoice + ':' + chunk;
+    var cachedUrl = audioCache.get(cacheKey);
+    if (cachedUrl) return Promise.resolve(cachedUrl);
+
+    var existingPromise = edgeFetchPromises.get(cacheKey);
+    if (existingPromise) return existingPromise;
+
+    var reqPromise = root.fetch('/api/tts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        text: chunk,
+        voice: profile.edgeVoice,
+        gender: profile.id
+      })
+    }).then(function (resp) {
+      var ct = String((resp.headers && resp.headers.get && resp.headers.get('content-type')) || '').toLowerCase();
+      if (resp.status === 404 || resp.status === 405 || (ct.indexOf('text/html') !== -1)) {
+        edgeApiStatus = 'unavailable';
+        throw new Error('EDGE_ENDPOINT_UNAVAILABLE');
+      }
+      if (!resp.ok || ct.indexOf('audio') === -1) {
+        throw new Error('EDGE_API_ERROR_' + resp.status);
+      }
+      return resp.blob();
+    }).then(function (blob) {
+      if (!blob || blob.size < 100) {
+        throw new Error('EDGE_EMPTY_AUDIO');
+      }
+      edgeApiStatus = 'available';
+      var objectUrl = root.URL.createObjectURL(blob);
+      audioCache.set(cacheKey, objectUrl);
+      edgeFetchPromises.delete(cacheKey);
+      return objectUrl;
+    }).catch(function (err) {
+      edgeFetchPromises.delete(cacheKey);
+      throw err;
+    });
+
+    edgeFetchPromises.set(cacheKey, reqPromise);
+    return reqPromise;
+  }
+
   /**
    * Provider 2: Microsoft Edge Neural TTS qua Vercel API Route (/api/tts)
    */
@@ -726,47 +773,34 @@
 
     for (var i = 0; i < chunks.length; i++) {
       if (token !== playbackToken) return true;
-      var chunk = chunks[i];
-      var cacheKey = 'edge:' + profile.edgeVoice + ':' + chunk;
-      var objectUrl = audioCache.get(cacheKey);
+      var objectUrl = await fetchEdgeChunkObjectUrl(chunks[i], profile);
+      if (token !== playbackToken) throw new Error('CANCELLED');
 
-      if (!objectUrl) {
-        var resp = await root.fetch('/api/tts', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            text: chunk,
-            voice: profile.edgeVoice,
-            gender: profile.id
-          })
-        });
-        if (token !== playbackToken) throw new Error('CANCELLED');
-
-        var ct = String((resp.headers && resp.headers.get && resp.headers.get('content-type')) || '').toLowerCase();
-        if (resp.status === 404 || resp.status === 405 || (ct.indexOf('text/html') !== -1)) {
-          edgeApiStatus = 'unavailable';
-          throw new Error('EDGE_ENDPOINT_UNAVAILABLE');
-        }
-        if (!resp.ok || ct.indexOf('audio') === -1) {
-          throw new Error('EDGE_API_ERROR_' + resp.status);
-        }
-
-        var blob = await resp.blob();
-        if (token !== playbackToken) throw new Error('CANCELLED');
-        if (!blob || blob.size < 100) {
-          throw new Error('EDGE_EMPTY_AUDIO');
-        }
-        edgeApiStatus = 'available';
-        objectUrl = root.URL.createObjectURL(blob);
-        audioCache.set(cacheKey, objectUrl);
+      // Tai truoc chunk tiep theo ngay khi chunk hien tai bat dau phat (giam do tre xuong 0ms)
+      if (i + 1 < chunks.length) {
+        fetchEdgeChunkObjectUrl(chunks[i + 1], profile).catch(function () {});
       }
 
-      if (token !== playbackToken) throw new Error('CANCELLED');
       state.activeProvider = 'edge-neural';
       state.activeVoiceName = profile.edgeVoice;
       await playHtml5AudioUrl(objectUrl, token, state.rate, metas[i]);
     }
     return true;
+  }
+
+  /**
+   * Tai truoc am thanh cua cau/doan ke tiep vao bo nho dem (khong phat ngay)
+   */
+  function prefetch(rawText, options) {
+    var opts = options || {};
+    if (state.muted || !canUseEdgeApiEndpoint() || typeof root.fetch !== 'function') return;
+    var speechText = opts.alreadyVietnameseSpeech ? String(rawText || '').trim() : mathToVietnameseSpeech(rawText);
+    if (!speechText) return;
+    var profile = VOICE_PROFILES.male;
+    var chunks = chunkTextForTTS(speechText, 380);
+    for (var i = 0; i < Math.min(2, chunks.length); i++) {
+      fetchEdgeChunkObjectUrl(chunks[i], profile).catch(function () {});
+    }
   }
 
   /**
@@ -1116,6 +1150,7 @@
     isVietnameseVoice: isVietnameseVoice,
     pickStrictVietnameseWebVoice: pickStrictVietnameseWebVoice,
     speak: speak,
+    prefetch: prefetch,
     stop: stop,
     pause: pause,
     resume: resume,

@@ -62,12 +62,8 @@
     style.id = 'interactive-chalkboard-styles';
     style.textContent = `
       @keyframes chalkFadeSlide {
-        from { opacity: 0; transform: translateY(6px); }
-        to { opacity: 1; transform: translateY(0); }
-      }
-      @keyframes chalkWaveBar {
-        0%, 100% { height: 5px; }
-        50% { height: 15px; }
+        from { opacity: 0; }
+        to { opacity: 1; }
       }
       /* Bo cuc bang xanh 2 cot doc lap: Vung noi dung trai + Vung buc giang giao vien ben phai */
       .chalk-stage-split {
@@ -109,6 +105,9 @@
         justify-content: flex-end;
         overflow: hidden;
         z-index: 5;
+        animation: none !important;
+        transition: none !important;
+        transform: none !important;
       }
       #cb-teacher-avatar-wrap {
         animation: none !important;
@@ -407,6 +406,10 @@
   }
 
   const DEFAULT_SPEED = 0.9;
+  const INTER_LINE_PAUSE_MS = 240;
+  const INTER_STEP_PAUSE_MS = 280;
+  const QUIZ_ADVANCE_PAUSE_MS = 320;
+  const SECTION_ADVANCE_PAUSE_MS = 350;
 
   const state = {
     isOpen: false,
@@ -584,12 +587,28 @@
       rootEl.classList.add('chalk-tw-line-pending');
     }
 
-    function pushUnit(el, isTableCell) {
+    function pushUnit(el, isTableCell, weightOverride) {
       if (!el || !el.classList) return;
       const hiddenClass = isTableCell ? 'chalk-tw-cell-hidden' : 'chalk-tw-hidden';
       el.classList.remove('chalk-tw-shown');
       el.classList.add(hiddenClass);
-      units.push({ el: el, hiddenClass: hiddenClass, isTableCell: Boolean(isTableCell) });
+      const rawTxtLen = (el.textContent || '').trim().length;
+      const computedWeight = typeof weightOverride === 'number'
+        ? weightOverride
+        : (isTableCell
+          ? 10 + Math.min(12, Math.round(rawTxtLen * 1.5))
+          : Math.max(2, rawTxtLen + 1.5));
+      units.push({ el: el, hiddenClass: hiddenClass, isTableCell: Boolean(isTableCell), weight: computedWeight, endFrac: 1 });
+    }
+
+    function finalizeUnitWeights() {
+      const totalW = units.reduce((sum, u) => sum + (u.weight || 1), 0) || 1;
+      let acc = 0;
+      for (let i = 0; i < units.length; i++) {
+        acc += (units[i].weight || 1);
+        units[i].endFrac = (i === units.length - 1) ? 1 : (acc / totalW);
+      }
+      return units;
     }
 
     // Idempotent reuse if already tokenized (e.g., replayCurrentStageAudio)
@@ -597,9 +616,13 @@
       const existing = rootEl.querySelectorAll('.chalk-tw-unit-inline, .chalk-tw-unit-cell');
       if (existing && existing.length > 0) {
         existing.forEach((node) => {
-          pushUnit(node, node.classList.contains('chalk-tw-unit-cell'));
+          const isCell = node.classList.contains('chalk-tw-unit-cell');
+          const cls = node.classList;
+          const isMathOrSvg = String(node.tagName || '').toLowerCase() === 'svg' || (cls && (cls.contains('katex') || cls.contains('katex-display')));
+          const w = isMathOrSvg ? Math.max(8, Math.round((node.textContent || '').trim().length * 2.2)) : undefined;
+          pushUnit(node, isCell, w);
         });
-        return units;
+        return finalizeUnitWeights();
       }
     }
 
@@ -647,7 +670,7 @@
             const span = doc.createElement('span');
             span.className = 'chalk-tw-token chalk-tw-unit-inline';
             span.appendChild(doc.createTextNode(part));
-            pushUnit(span, false);
+            pushUnit(span, false, Math.max(2, part.trim().length + 1.5));
             frag.appendChild(span);
           });
           if (child.parentNode) {
@@ -665,7 +688,8 @@
             (cls && (cls.contains('katex') || cls.contains('katex-display') || cls.contains('chalk-double-bar')))
           ) {
             if (cls) cls.add('chalk-tw-unit-inline');
-            pushUnit(child, false);
+            const mathW = tag === 'svg' ? 14 : Math.max(8, Math.round((child.textContent || '').trim().length * 2.2));
+            pushUnit(child, false, mathW);
             continue;
           }
           if (tag === 'table' || (cls && cls.contains('chalk-bbt-table'))) {
@@ -678,7 +702,7 @@
     }
 
     walk(rootEl);
-    return units;
+    return finalizeUnitWeights();
   }
 
   function clearAllTimers(options) {
@@ -686,6 +710,7 @@
     clearSpeechTimers();
     stopLineTypewriter({ revealAll: Boolean(options && options.revealLine), clearRefs: true });
     if (!keepCountdown && state.countdownTimerId) {
+      clearTimeout(state.countdownTimerId);
       clearInterval(state.countdownTimerId);
       state.countdownTimerId = null;
     }
@@ -824,14 +849,28 @@
     const syncTypewriterToProgress = (rawProgress, exactChunkMs) => {
       if (state.activeSpeechToken !== myToken || !state.isOpen) return;
       const clampedProg = Math.max(0, Math.min(1, Number(rawProgress) || 0));
-      const scaled = Math.min(1, clampedProg / 0.97);
+      const scaled = Math.min(1, clampedProg / 0.98);
       const monotonic = Math.max(state.typingLastProgress, scaled);
       state.typingLastProgress = monotonic;
 
-      const targetCount = totalTokens > 0
-        ? Math.max(1, Math.min(totalTokens, Math.ceil(totalTokens * monotonic)))
-        : 0;
-      if (targetCount > state.typingRevealedCount || !state.isTypingLine && targetCount < totalTokens) {
+      let targetCount = 0;
+      const unitsRef = state.activeTypingUnits;
+      if (unitsRef && unitsRef.length > 0 && typeof unitsRef[0].endFrac === 'number') {
+        for (let idxU = 0; idxU < unitsRef.length; idxU++) {
+          if (unitsRef[idxU].endFrac <= monotonic + 0.0001) {
+            targetCount = idxU + 1;
+          } else {
+            break;
+          }
+        }
+        targetCount = Math.max(1, Math.min(totalTokens, targetCount));
+      } else {
+        targetCount = totalTokens > 0
+          ? Math.max(1, Math.min(totalTokens, Math.ceil(totalTokens * monotonic)))
+          : 0;
+      }
+
+      if (targetCount > state.typingRevealedCount || (!state.isTypingLine && targetCount < totalTokens)) {
         if (targetCount < totalTokens) {
           state.isTypingLine = true;
         }
@@ -910,7 +949,7 @@
     const scheduleSilentFallback = (factor) => {
       state.isSpeaking = false;
       scheduleLineReveals();
-      const fallbackWait = Math.min(7800, Math.max(1800, Math.round(totalEstMs * (factor || 0.65))));
+      const fallbackWait = Math.min(4800, Math.max(1100, Math.round(totalEstMs * (factor || 0.6))));
       beginActiveTypewriter({ durationMs: fallbackWait, hasExactDuration: false });
       updateTeacherAvatarSpeakingUI();
       if (opts.autoAdvanceOnMute !== false && onDone) {
@@ -1280,7 +1319,7 @@
             }
             state.mouthFrameOpen = !state.mouthFrameOpen;
             img.src = state.mouthFrameOpen ? TEACHER_SPEAKING_SRC : TEACHER_IDLE_SRC;
-          }, 280);
+          }, 320);
         }
       } else {
         stopMouthLipSync();
@@ -1733,12 +1772,28 @@
     const segVoices = getStepSegmentVoices(step);
     const voicePiece = segVoices[segIdx] || '';
 
+    // Tải trước âm thanh của câu hoặc bước tiếp theo để chuyển cảnh không bị khựng chờ mạng
+    if (root.VietnameseTTS && typeof root.VietnameseTTS.prefetch === 'function' && !state.isMuted) {
+      let nextVoiceToWarm = '';
+      if (segIdx + 1 < totalSegments) {
+        nextVoiceToWarm = segVoices[segIdx + 1] || '';
+      } else if (idx + 1 < sec.lectureSteps.length) {
+        const nextStepVoices = getStepSegmentVoices(sec.lectureSteps[idx + 1]);
+        nextVoiceToWarm = nextStepVoices[0] || '';
+      } else if (sec.askPrompt && sec.askPrompt.voiceText) {
+        nextVoiceToWarm = sec.askPrompt.voiceText;
+      }
+      if (nextVoiceToWarm) {
+        try { root.VietnameseTTS.prefetch(nextVoiceToWarm, { alreadyVietnameseSpeech: true, gender: 'male' }); } catch (e) {}
+      }
+    }
+
     if (!voicePiece) {
       if (preparedTarget && preparedTarget.el) revealFullElement(preparedTarget.el);
       const tid = setTimeout(() => {
         if (!state.isOpen || !state.isPlaying || state.stage !== 'LECTURE' || state.stepIndex !== idx) return;
         playLectureSegment(idx, segIdx + 1);
-      }, 1200);
+      }, 300);
       state.speechTimers.push(tid);
       return;
     }
@@ -1750,10 +1805,19 @@
       autoAdvanceOnMute: true,
       onDone: () => {
         if (!state.isOpen || !state.isPlaying || state.stage !== 'LECTURE' || state.stepIndex !== idx) return;
+        const mySegToken = state.activeSpeechToken;
         if (segIdx + 1 < totalSegments) {
-          playLectureSegment(idx, segIdx + 1);
+          const tid = setTimeout(() => {
+            if (state.activeSpeechToken !== mySegToken || !state.isOpen || !state.isPlaying || state.stage !== 'LECTURE' || state.stepIndex !== idx) return;
+            playLectureSegment(idx, segIdx + 1);
+          }, INTER_LINE_PAUSE_MS);
+          state.speechTimers.push(tid);
         } else {
-          startLectureStep(idx + 1, true);
+          const tid = setTimeout(() => {
+            if (state.activeSpeechToken !== mySegToken || !state.isOpen || !state.isPlaying || state.stage !== 'LECTURE' || state.stepIndex !== idx) return;
+            startLectureStep(idx + 1, true);
+          }, INTER_STEP_PAUSE_MS);
+          state.speechTimers.push(tid);
         }
       }
     });
@@ -1873,7 +1937,7 @@
               if (state.isOpen && state.stage === 'QUIZ') {
                 enterQuizQuestion(state.quizIndex + 1);
               }
-            }, 900);
+            }, QUIZ_ADVANCE_PAUSE_MS);
           }
         }
       });
@@ -1929,24 +1993,13 @@
     const hasNextSection = state.sectionIndex + 1 < (state.lesson?.sections?.length || 0);
     if (!hasNextSection || state.countdownTimerId) return;
 
-    state.countdownSeconds = 3;
-    renderMainStage();
-
-    state.countdownTimerId = setInterval(() => {
-      if (!state.isOpen || state.stage !== 'SECTION_COMPLETE') {
-        clearInterval(state.countdownTimerId);
-        state.countdownTimerId = null;
-        return;
-      }
-      state.countdownSeconds--;
-      if (state.countdownSeconds <= 0) {
-        clearInterval(state.countdownTimerId);
-        state.countdownTimerId = null;
-        goToSection(state.sectionIndex + 1);
-      } else {
-        renderMainStage();
-      }
-    }, 1000);
+    state.countdownSeconds = 1;
+    state.countdownTimerId = setTimeout(() => {
+      state.countdownTimerId = null;
+      state.countdownSeconds = 0;
+      if (!state.isOpen || state.stage !== 'SECTION_COMPLETE') return;
+      goToSection(state.sectionIndex + 1);
+    }, SECTION_ADVANCE_PAUSE_MS);
   }
 
   function enterSectionCompleteStage() {
@@ -2447,6 +2500,7 @@
   };
   root.cbCancelAutoAdvance = function () {
     if (state.countdownTimerId) {
+      clearTimeout(state.countdownTimerId);
       clearInterval(state.countdownTimerId);
       state.countdownTimerId = null;
     }
