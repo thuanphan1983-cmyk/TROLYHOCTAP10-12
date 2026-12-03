@@ -21,49 +21,19 @@
   root._INTERACTIVE_CHALKBOARD_LOADED = true;
 
   // =========================================================================
-  // 1. BIẾN CẤU HÌNH AVATAR GIÁO VIÊN (Dễ dàng thay bằng URL ảnh PNG/WebP tách nền)
+  // 1. BIẾN CẤU HÌNH HÌNH ẢNH GIÁO VIÊN THẬT (Đã tách nền, Idle & Speaking)
   // =========================================================================
-  const DEFAULT_TEACHER_SVG_URI = 'data:image/svg+xml;utf8,' + encodeURIComponent(`
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 200" fill="none">
-  <!-- Thân áo vest xanh than & sơ mi trắng -->
-  <path d="M36 196 C38 154 58 136 90 136 C122 136 142 154 144 196 Z" fill="#1e293b"/>
-  <path d="M72 136 L90 174 L108 136 Z" fill="#f8fafc"/>
-  <!-- Cà vạt vàng cam -->
-  <path d="M86 142 L94 142 L96 170 L90 180 L84 170 Z" fill="#f59e0b"/>
-  <!-- Ve áo vest -->
-  <path d="M62 138 L78 168 L70 136 Z" fill="#334155"/>
-  <path d="M118 138 L102 168 L110 136 Z" fill="#334155"/>
-  <!-- Cổ -->
-  <rect x="78" y="114" width="24" height="26" rx="10" fill="#fbd3b6"/>
-  <!-- Tai -->
-  <ellipse cx="52" cy="84" rx="7" ry="11" fill="#f5c09e"/>
-  <ellipse cx="128" cy="84" rx="7" ry="11" fill="#f5c09e"/>
-  <!-- Khuôn mặt -->
-  <path d="M54 74 C54 44 126 44 126 74 C126 106 110 124 90 124 C70 124 54 106 54 74 Z" fill="#fbd3b6"/>
-  <!-- Tóc thầy giáo gọn gàng -->
-  <path d="M51 74 C49 44 68 24 92 24 C118 24 132 42 129 74 C126 58 115 48 96 47 C76 46 60 56 51 74 Z" fill="#1e293b"/>
-  <path d="M72 28 C84 22 104 23 116 32 C100 32 84 34 72 42 Z" fill="#334155" opacity="0.6"/>
-  <!-- Lông mày -->
-  <path d="M64 68 Q73 63 82 67" stroke="#1e293b" stroke-width="3" stroke-linecap="round"/>
-  <path d="M98 67 Q107 63 116 68" stroke="#1e293b" stroke-width="3" stroke-linecap="round"/>
-  <!-- Kính cận trí thức -->
-  <rect x="61" y="71" width="24" height="17" rx="6" fill="rgba(255,255,255,0.22)" stroke="#0f172a" stroke-width="2.6"/>
-  <rect x="95" y="71" width="24" height="17" rx="6" fill="rgba(255,255,255,0.22)" stroke="#0f172a" stroke-width="2.6"/>
-  <line x1="85" y1="79" x2="95" y2="79" stroke="#0f172a" stroke-width="2.4"/>
-  <!-- Mắt -->
-  <circle cx="73" cy="79.5" r="3" fill="#0f172a"/>
-  <circle cx="107" cy="79.5" r="3" fill="#0f172a"/>
-  <circle cx="74" cy="78.5" r="1" fill="#ffffff"/>
-  <circle cx="108" cy="78.5" r="1" fill="#ffffff"/>
-  <!-- Nụ cười thân thiện -->
-  <path d="M78 101 Q90 110 102 101" stroke="#9f1239" stroke-width="2.8" stroke-linecap="round" fill="none"/>
-  <!-- Tay cầm viên phấn vàng đang giảng -->
-  <circle cx="34" cy="154" r="10" fill="#fbd3b6"/>
-  <rect x="19" y="138" width="18" height="5" rx="2.5" transform="rotate(-32 19 138)" fill="#fde047"/>
-</svg>`);
+  const TEACHER_IDLE_SRC = root.TEACHER_IDLE_URL || 'public/images/teacher_idle.png';
+  const TEACHER_SPEAKING_SRC = root.TEACHER_SPEAKING_URL || 'public/images/teacher_speaking.png';
 
-  if (typeof root.TEACHER_AVATAR_URL === 'undefined' || !root.TEACHER_AVATAR_URL) {
-    root.TEACHER_AVATAR_URL = DEFAULT_TEACHER_SVG_URI;
+  function preloadTeacherImages() {
+    if (typeof root.Image !== 'function') return;
+    try {
+      [TEACHER_IDLE_SRC, TEACHER_SPEAKING_SRC].forEach((src) => {
+        const pre = new root.Image();
+        pre.src = src;
+      });
+    } catch (e) {}
   }
 
   // Kho lời khen ngẫu nhiên chuẩn sư phạm
@@ -97,11 +67,32 @@
       }
       @keyframes chalkTeacherSpeak {
         0%, 100% { transform: translateY(0) scale(1); }
-        50% { transform: translateY(-4px) scale(1.02); }
+        50% { transform: translateY(-3px) scale(1.015); }
       }
       @keyframes chalkWaveBar {
         0%, 100% { height: 5px; }
         50% { height: 15px; }
+      }
+      .chalk-teacher-real-img {
+        height: 140px;
+        width: auto;
+        max-width: 100%;
+        object-fit: contain;
+        object-position: bottom right;
+        pointer-events: none;
+        user-select: none;
+        filter: drop-shadow(0 8px 16px rgba(0, 0, 0, 0.48));
+        transform-origin: bottom center;
+      }
+      @media (min-width: 640px) {
+        .chalk-teacher-real-img {
+          height: 190px;
+        }
+      }
+      @media (min-width: 1024px) {
+        .chalk-teacher-real-img {
+          height: 230px;
+        }
       }
       #modal-chalkboard-lecture {
         font-family: 'Patrick Hand', 'Mali', 'Segoe UI', cursive, sans-serif;
@@ -314,17 +305,22 @@
     quizResults: [],
     feedbackMode: null, // null | 'hint1' | 'hint2' | 'correct' | 'explain_fail3'
     feedbackTextHtml: '',
+    feedbackVoiceText: '',
     // Ask pause inline Q&A drawer
     askDrawerOpen: false,
     askAnswerHtml: '',
+    askAnswerVoiceText: '',
     askStreamingText: '',
     // Section auto-advance countdown timer
     countdownSeconds: 0,
     countdownTimerId: null,
+    completionSummaryVoiceText: '',
     speechTimers: [],
     currentUtterance: null,
     activeSpeechToken: 0,
-    quizAutoAdvanceTimer: null
+    quizAutoAdvanceTimer: null,
+    mouthTimerId: null,
+    mouthFrameOpen: false
   };
 
   function clearSpeechTimers() {
@@ -332,9 +328,10 @@
     state.speechTimers = [];
   }
 
-  function clearAllTimers() {
+  function clearAllTimers(options) {
+    const keepCountdown = Boolean(options && options.keepCountdown);
     clearSpeechTimers();
-    if (state.countdownTimerId) {
+    if (!keepCountdown && state.countdownTimerId) {
       clearInterval(state.countdownTimerId);
       state.countdownTimerId = null;
     }
@@ -344,9 +341,21 @@
     }
   }
 
-  function stopVoiceSpeech() {
+  function stopMouthLipSync() {
+    if (state.mouthTimerId) {
+      clearInterval(state.mouthTimerId);
+      state.mouthTimerId = null;
+    }
+    state.mouthFrameOpen = false;
+  }
+
+  /**
+   * Ngắt sạch TOÀN BỘ luồng âm thanh cũ, speechSynthesis và mọi timer đang chờ
+   */
+  function stopAllAudio(options) {
     state.activeSpeechToken++;
-    clearSpeechTimers();
+    clearAllTimers(options);
+    stopMouthLipSync();
     state.isSpeaking = false;
     state.currentUtterance = null;
     try {
@@ -359,7 +368,21 @@
         root.speechSynthesis.cancel();
       }
     } catch (e) {}
+    // Dừng bất kỳ thẻ <audio> bài giảng nào khác trên trang nếu đang phát
+    if (doc && typeof doc.querySelectorAll === 'function') {
+      try {
+        doc.querySelectorAll('audio').forEach((el) => {
+          try {
+            el.pause();
+          } catch (err) {}
+        });
+      } catch (e) {}
+    }
     updateTeacherAvatarSpeakingUI();
+  }
+
+  function stopVoiceSpeech() {
+    stopAllAudio();
   }
 
   function findPreferredVietnameseVoice() {
@@ -406,7 +429,7 @@
     const onDone = typeof opts.onDone === 'function' ? opts.onDone : null;
     const lineCount = opts.lineCount || 0;
 
-    stopVoiceSpeech();
+    stopAllAudio({ keepCountdown: Boolean(opts.keepCountdown) });
     const myToken = state.activeSpeechToken;
     const rawClean = String(text || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
     const speechText = (root.VietnameseTTS && typeof root.VietnameseTTS.mathToVietnameseSpeech === 'function')
@@ -420,24 +443,30 @@
 
     const totalEstMs = estimateSpeechDurationMs(speechText, state.speed);
 
-    // Hẹn giờ viết từng dòng phấn lên bảng xanh đồng bộ giọng đọc
-    if (lineCount > 1 && state.revealedLines < lineCount) {
-      const startFrom = Math.max(1, state.revealedLines);
-      const remainingLines = lineCount - startFrom;
-      const intervalMs = Math.max(650, Math.floor((totalEstMs * 0.78) / Math.max(1, remainingLines)));
-      for (let i = startFrom + 1; i <= lineCount; i++) {
-        const targetCount = i;
-        const delay = (i - startFrom) * intervalMs;
-        const tid = setTimeout(() => {
-          if (state.activeSpeechToken !== myToken || !state.isOpen) return;
-          state.revealedLines = Math.max(state.revealedLines, targetCount);
-          renderChalkboardLinesOnly();
-        }, delay);
-        state.speechTimers.push(tid);
+    // Lên lịch viết từng dòng phấn khớp thời điểm giọng đọc thực sự bắt đầu
+    let linesScheduled = false;
+    const scheduleLineReveals = () => {
+      if (linesScheduled) return;
+      linesScheduled = true;
+      if (lineCount > 1 && state.revealedLines < lineCount) {
+        const startFrom = Math.max(1, state.revealedLines);
+        const remainingLines = lineCount - startFrom;
+        const intervalMs = Math.max(650, Math.floor((totalEstMs * 0.78) / Math.max(1, remainingLines)));
+        for (let i = startFrom + 1; i <= lineCount; i++) {
+          const targetCount = i;
+          const delay = (i - startFrom) * intervalMs;
+          const tid = setTimeout(() => {
+            if (state.activeSpeechToken !== myToken || !state.isOpen) return;
+            state.revealedLines = Math.max(state.revealedLines, targetCount);
+            renderChalkboardLinesOnly();
+          }, delay);
+          state.speechTimers.push(tid);
+        }
       }
-    }
+    };
 
     const scheduleSilentFallback = (factor) => {
+      scheduleLineReveals();
       if (opts.autoAdvanceOnMute !== false && onDone) {
         const fallbackWait = Math.min(7800, Math.max(3200, Math.round(totalEstMs * (factor || 0.65))));
         const tid = setTimeout(() => {
@@ -451,6 +480,7 @@
     if (state.isMuted) {
       state.isSpeaking = false;
       updateTeacherAvatarSpeakingUI();
+      updateControlsUI();
       scheduleSilentFallback(0.6);
       return;
     }
@@ -461,11 +491,13 @@
       state.missingVoiceMessage = '';
       updateVoiceToastUI();
       updateTeacherAvatarSpeakingUI();
+      updateControlsUI();
 
       let finished = false;
       const finishOnce = (res) => {
         if (finished || state.activeSpeechToken !== myToken) return;
         finished = true;
+        clearSpeechTimers();
         state.isSpeaking = false;
         state.activeAudioProvider = res && res.provider ? res.provider : null;
         updateTeacherAvatarSpeakingUI();
@@ -496,6 +528,8 @@
           state.missingVoiceMessage = '';
           updateVoiceToastUI();
           updateTeacherAvatarSpeakingUI();
+          updateControlsUI();
+          scheduleLineReveals();
         },
         onMissingVoice: (info) => {
           if (state.activeSpeechToken !== myToken) return;
@@ -515,6 +549,7 @@
       state.missingVoiceMessage = 'Thiết bị chưa có giọng đọc Tiếng Việt offline. Hãy kiểm tra mạng hoặc bấm Tải lại âm thanh.';
       updateVoiceToastUI();
       updateTeacherAvatarSpeakingUI();
+      updateControlsUI();
       scheduleSilentFallback(0.65);
       return;
     }
@@ -523,6 +558,8 @@
     state.missingVoiceMessage = '';
     updateVoiceToastUI();
     updateTeacherAvatarSpeakingUI();
+    updateControlsUI();
+    scheduleLineReveals();
 
     try {
       const utter = new SpeechSynthesisUtterance(speechText);
@@ -537,9 +574,11 @@
       const finishOnce = () => {
         if (finished || state.activeSpeechToken !== myToken) return;
         finished = true;
+        clearSpeechTimers();
         state.isSpeaking = false;
         state.currentUtterance = null;
         updateTeacherAvatarSpeakingUI();
+        updateControlsUI();
         if (onDone && state.isOpen) onDone();
       };
 
@@ -557,6 +596,7 @@
     } catch (e) {
       state.isSpeaking = false;
       updateTeacherAvatarSpeakingUI();
+      updateControlsUI();
       scheduleSilentFallback(0.65);
     }
   }
@@ -645,23 +685,23 @@
               <!-- CỘT TRÁI: VÙNG VIẾT PHẤN VÀNG / TRẮNG -->
               <div id="cb-main-board" class="flex flex-col justify-between min-w-0 space-y-3"></div>
 
-              <!-- CỘT PHẢI: HỘP GHI CHÚ PHẤN HỒNG GÓC TRÊN PHẢI + AVATAR GIÁO VIÊN GÓC DƯỚI PHẢI -->
-              <div class="flex flex-col justify-between gap-3 shrink-0">
+              <!-- CỘT PHẢI: HỘP GHI CHÚ PHẤN HỒNG GÓC TRÊN PHẢI + HÌNH ẢNH THẬT GIÁO VIÊN GÓC DƯỚI PHẢI -->
+              <div class="flex flex-col justify-between gap-3 shrink-0 pointer-events-none select-none">
                 <!-- Sticky Pink Chalk Note -->
-                <div id="cb-pink-sticky-box" class="chalk-pink-note p-3 text-sm sm:text-[15.5px] leading-relaxed"></div>
+                <div id="cb-pink-sticky-box" class="chalk-pink-note p-3 text-sm sm:text-[15.5px] leading-relaxed pointer-events-auto select-text"></div>
 
-                <!-- Teacher Avatar + Speech Wave -->
-                <div class="mt-auto flex flex-col items-end justify-end gap-1.5 pt-2">
-                  <div id="cb-teacher-speech-bubble" class="hidden max-w-full bg-amber-50 text-slate-900 border-2 border-amber-400 rounded-2xl rounded-br-xs px-3 py-2 text-xs sm:text-[14px] font-bold shadow-lg leading-snug"></div>
-                  <div class="flex items-end gap-2">
+                <!-- Teacher Real Photo + Lip Sync + Speech Wave -->
+                <div class="mt-auto flex flex-col items-end justify-end gap-1.5 pt-2 pointer-events-none select-none">
+                  <div id="cb-teacher-speech-bubble" class="hidden max-w-full bg-amber-50 text-slate-900 border-2 border-amber-400 rounded-2xl rounded-br-xs px-3 py-2 text-xs sm:text-[14px] font-bold shadow-lg leading-snug pointer-events-auto"></div>
+                  <div class="flex items-end justify-end gap-2 w-full">
                     <div id="cb-voice-indicator" class="hidden items-end gap-1 px-2.5 py-1 rounded-full bg-slate-950/75 border border-emerald-500/60 text-emerald-300 text-[11px] font-semibold mb-2">
                       <span class="chalk-wave-bar"></span>
                       <span class="chalk-wave-bar"></span>
                       <span class="chalk-wave-bar"></span>
                       <span id="cb-voice-indicator-text" class="ml-1">Thầy đang giảng...</span>
                     </div>
-                    <div id="cb-teacher-avatar-wrap" class="w-24 h-24 sm:w-28 sm:h-28 shrink-0 flex items-end justify-center select-none">
-                      <img id="cb-teacher-avatar-img" src="" alt="Thầy Thuấn - Giáo viên Toán" class="w-full h-full object-contain drop-shadow-[0_6px_12px_rgba(0,0,0,0.45)]" />
+                    <div id="cb-teacher-avatar-wrap" class="shrink-0 flex items-end justify-end pointer-events-none select-none">
+                      <img id="cb-teacher-avatar-img" src="${TEACHER_IDLE_SRC}" alt="Thầy Thuấn - Giáo viên Toán" class="chalk-teacher-real-img" />
                     </div>
                   </div>
                 </div>
@@ -716,8 +756,8 @@
             </div>
 
             <!-- Mute / Unmute -->
-            <button type="button" id="cb-btn-mute" onclick="window.cbToggleMute()" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold cursor-pointer transition border border-slate-700" title="Bật / Tắt tiếng">
-              <i class="fa-solid fa-volume-high text-emerald-400"></i>
+            <button type="button" id="cb-btn-mute" onclick="window.cbToggleMute()" class="px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300 font-bold cursor-pointer transition border border-emerald-600/60 flex items-center gap-1.5 whitespace-nowrap" title="Bật / Tắt tiếng">
+              <span>🔊 Đang bật tiếng</span>
             </button>
           </div>
 
@@ -736,15 +776,38 @@
     if (!doc) return;
     const img = doc.getElementById('cb-teacher-avatar-img');
     const ind = doc.getElementById('cb-voice-indicator');
-    const avatarUrl = root.TEACHER_AVATAR_URL || DEFAULT_TEACHER_SVG_URI;
     if (img) {
-      if (img.getAttribute('src') !== avatarUrl) {
-        img.src = avatarUrl;
+      if (!img.__errBound) {
+        img.__errBound = true;
         img.onerror = function () {
-          if (img.src !== DEFAULT_TEACHER_SVG_URI) img.src = DEFAULT_TEACHER_SVG_URI;
+          if (img.getAttribute('src') !== TEACHER_IDLE_SRC) {
+            img.src = TEACHER_IDLE_SRC;
+          }
         };
       }
-      img.classList.toggle('chalk-teacher-speaking', state.isSpeaking);
+      if (state.isSpeaking && !state.isMuted) {
+        img.classList.add('chalk-teacher-speaking');
+        if (!state.mouthTimerId) {
+          state.mouthFrameOpen = true;
+          img.src = TEACHER_SPEAKING_SRC;
+          state.mouthTimerId = setInterval(() => {
+            if (!state.isSpeaking || state.isMuted || !state.isOpen) {
+              stopMouthLipSync();
+              img.src = TEACHER_IDLE_SRC;
+              img.classList.remove('chalk-teacher-speaking');
+              return;
+            }
+            state.mouthFrameOpen = !state.mouthFrameOpen;
+            img.src = state.mouthFrameOpen ? TEACHER_SPEAKING_SRC : TEACHER_IDLE_SRC;
+          }, 280);
+        }
+      } else {
+        stopMouthLipSync();
+        img.classList.remove('chalk-teacher-speaking');
+        if (img.getAttribute('src') !== TEACHER_IDLE_SRC) {
+          img.src = TEACHER_IDLE_SRC;
+        }
+      }
     }
     if (ind) {
       ind.classList.toggle('hidden', !state.isSpeaking);
@@ -760,7 +823,7 @@
     if (!doc) return;
     const btnPlay = doc.getElementById('cb-btn-play');
     if (btnPlay) {
-      if (state.isPlaying && state.stage === 'LECTURE') {
+      if ((state.isPlaying && state.stage === 'LECTURE') || state.isSpeaking) {
         btnPlay.innerHTML = '<i class="fa-solid fa-pause"></i> <span>Tạm dừng</span>';
       } else {
         btnPlay.innerHTML = '<i class="fa-solid fa-play"></i> <span>Phát</span>';
@@ -769,9 +832,13 @@
 
     const btnMute = doc.getElementById('cb-btn-mute');
     if (btnMute) {
-      btnMute.innerHTML = state.isMuted
-        ? '<i class="fa-solid fa-volume-xmark text-rose-400"></i> <span class="hidden sm:inline">Tắt tiếng</span>'
-        : '<i class="fa-solid fa-volume-high text-emerald-400"></i> <span class="hidden sm:inline">Bật tiếng</span>';
+      if (state.isMuted) {
+        btnMute.className = 'px-2.5 py-1.5 rounded-lg bg-rose-950/80 hover:bg-rose-900 text-rose-200 font-bold cursor-pointer transition border border-rose-500/70 flex items-center gap-1.5 whitespace-nowrap';
+        btnMute.innerHTML = '<span>🔇 Đã tắt tiếng</span>';
+      } else {
+        btnMute.className = 'px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300 font-bold cursor-pointer transition border border-emerald-600/60 flex items-center gap-1.5 whitespace-nowrap';
+        btnMute.innerHTML = '<span>🔊 Đang bật tiếng</span>';
+      }
     }
 
     doc.querySelectorAll('.cb-speed-btn').forEach((btn) => {
@@ -1103,7 +1170,7 @@
                 Em đã chinh phục trọn vẹn cả 2 mục của <b>${state.lesson.lessonTitle}</b>! Các bài tập thực hành đã được mở khóa sẵn sàng.
               </p>
               <div class="flex flex-wrap items-center gap-2.5 pt-2">
-                <button type="button" onclick="window.closeInteractiveChalkboard(); if(typeof switchStudyTab==='function'){switchStudyTab('tf');}" class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-white font-black text-base shadow-lg cursor-pointer transition">
+                <button type="button" onclick="window.cbGoToPhieu24()" class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-white font-black text-base shadow-lg cursor-pointer transition">
                   Làm Phiếu 24 ý Đúng/Sai ngay →
                 </button>
                 <button type="button" onclick="window.cbSwitchSection(0)" class="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-300 font-bold text-sm border border-slate-700 cursor-pointer">
@@ -1124,8 +1191,7 @@
   function startLectureStep(idx, autoSpeak) {
     const sec = getCurrentSection();
     if (!sec) return;
-    clearAllTimers();
-    stopVoiceSpeech();
+    stopAllAudio();
 
     if (idx < 0) idx = 0;
     if (idx >= sec.lectureSteps.length) {
@@ -1158,13 +1224,13 @@
   function enterAskPauseStage(speakPrompt) {
     const sec = getCurrentSection();
     if (!sec) return;
-    clearAllTimers();
-    stopVoiceSpeech();
+    stopAllAudio();
 
     state.stage = 'ASK_PAUSE';
     state.isPlaying = false;
     state.askDrawerOpen = false;
     state.askAnswerHtml = '';
+    state.askAnswerVoiceText = '';
 
     renderMainStage();
 
@@ -1176,8 +1242,7 @@
   function enterQuizQuestion(qIdx) {
     const sec = getCurrentSection();
     if (!sec) return;
-    clearAllTimers();
-    stopVoiceSpeech();
+    stopAllAudio();
 
     if (qIdx >= sec.quizQuestions.length) {
       enterSectionCompleteStage();
@@ -1192,6 +1257,7 @@
     state.questionSolved = false;
     state.feedbackMode = null;
     state.feedbackTextHtml = '';
+    state.feedbackVoiceText = '';
 
     renderMainStage();
 
@@ -1207,11 +1273,7 @@
     const q = sec.quizQuestions[state.quizIndex];
     if (!q || state.eliminatedOptions.includes(label)) return;
 
-    stopVoiceSpeech();
-    if (state.quizAutoAdvanceTimer) {
-      clearTimeout(state.quizAutoAdvanceTimer);
-      state.quizAutoAdvanceTimer = null;
-    }
+    stopAllAudio();
 
     // CHỌN ĐÚNG
     if (label === q.correct) {
@@ -1220,6 +1282,7 @@
       state.questionSolved = true;
       state.feedbackMode = 'correct';
       state.feedbackTextHtml = praiseText;
+      state.feedbackVoiceText = praiseText;
       state.quizResults[state.quizIndex] = {
         attempts: attemptNum,
         correctFirstTry: attemptNum === 1,
@@ -1248,33 +1311,60 @@
     if (state.attemptCount === 1) {
       state.feedbackMode = 'hint1';
       state.feedbackTextHtml = q.hint1Html;
+      state.feedbackVoiceText = q.hint1Voice || q.hint1Html;
       renderMainStage();
-      speakTextWithSync(q.hint1Voice || q.hint1Html, { autoAdvanceOnMute: false });
+      speakTextWithSync(state.feedbackVoiceText, { autoAdvanceOnMute: false });
     } else if (state.attemptCount === 2) {
       state.feedbackMode = 'hint2';
       state.feedbackTextHtml = q.hint2Html;
+      state.feedbackVoiceText = q.hint2Voice || q.hint2Html;
       renderMainStage();
-      speakTextWithSync(q.hint2Voice || q.hint2Html, { autoAdvanceOnMute: false });
+      speakTextWithSync(state.feedbackVoiceText, { autoAdvanceOnMute: false });
     } else {
       // Sai lần 3 -> Chốt đáp án đúng & giải thích chi tiết từng bước
       state.questionSolved = true;
       state.feedbackMode = 'explain_fail3';
       state.feedbackTextHtml = q.explanationHtml;
+      state.feedbackVoiceText = q.explanationVoice || q.explanationHtml;
       state.quizResults[state.quizIndex] = {
         attempts: 3,
         correctFirstTry: false,
         passed: false
       };
       renderMainStage();
-      speakTextWithSync(q.explanationVoice || q.explanationHtml, { autoAdvanceOnMute: false });
+      speakTextWithSync(state.feedbackVoiceText, { autoAdvanceOnMute: false });
     }
+  }
+
+  function startNextSectionCountdown() {
+    if (!state.isOpen || state.stage !== 'SECTION_COMPLETE') return;
+    const hasNextSection = state.sectionIndex + 1 < (state.lesson?.sections?.length || 0);
+    if (!hasNextSection || state.countdownTimerId) return;
+
+    state.countdownSeconds = 3;
+    renderMainStage();
+
+    state.countdownTimerId = setInterval(() => {
+      if (!state.isOpen || state.stage !== 'SECTION_COMPLETE') {
+        clearInterval(state.countdownTimerId);
+        state.countdownTimerId = null;
+        return;
+      }
+      state.countdownSeconds--;
+      if (state.countdownSeconds <= 0) {
+        clearInterval(state.countdownTimerId);
+        state.countdownTimerId = null;
+        goToSection(state.sectionIndex + 1);
+      } else {
+        renderMainStage();
+      }
+    }, 1000);
   }
 
   function enterSectionCompleteStage() {
     const sec = getCurrentSection();
     if (!sec) return;
-    clearAllTimers();
-    stopVoiceSpeech();
+    stopAllAudio();
 
     state.stage = 'SECTION_COMPLETE';
     state.isPlaying = false;
@@ -1287,41 +1377,34 @@
       try { root.markModalVideoCompleted(sec.sectionNumber); } catch (e) {}
     }
 
+    const totalQ = sec.quizQuestions.length;
+    const solvedCount = state.quizResults.filter((r) => r && r.passed).length;
     const hasNextSection = state.sectionIndex + 1 < state.lesson.sections.length;
-    state.countdownSeconds = hasNextSection ? 3 : 0;
+    state.countdownSeconds = 0;
 
     renderMainStage();
 
     const nextSec = hasNextSection ? state.lesson.sections[state.sectionIndex + 1] : null;
     const msg = hasNextSection
-      ? `Chúc mừng em đã hoàn thành Mục ${sec.sectionNumber}! Bây giờ thầy trò mình cùng chuyển sang ${nextSec.sectionTitle} nhé.`
-      : `Xuất sắc! Chúc mừng em đã hoàn thành toàn bộ ${state.lesson.lessonTitle}.`;
+      ? `Chúc mừng em đã hoàn thành ${sec.sectionTitle}, đạt ${solvedCount} trên ${totalQ} câu trắc nghiệm! Bây giờ thầy trò mình cùng chuyển sang ${nextSec.sectionTitle} nhé.`
+      : `Xuất sắc! Em đã chinh phục trọn vẹn cả ${state.lesson.sections.length} mục của ${state.lesson.lessonTitle}, đạt ${solvedCount} trên ${totalQ} câu trắc nghiệm Mục ${sec.sectionNumber}. Hãy bấm nút Làm Phiếu 24 ý Đúng Sai ngay để luyện tập nhé!`;
 
-    speakTextWithSync(msg, { autoAdvanceOnMute: false });
+    state.completionSummaryVoiceText = msg;
 
-    if (hasNextSection) {
-      state.countdownTimerId = setInterval(() => {
-        if (!state.isOpen || state.stage !== 'SECTION_COMPLETE') {
-          clearInterval(state.countdownTimerId);
-          state.countdownTimerId = null;
-          return;
+    speakTextWithSync(msg, {
+      autoAdvanceOnMute: true,
+      keepCountdown: true,
+      onDone: () => {
+        if (hasNextSection && state.isOpen && state.stage === 'SECTION_COMPLETE') {
+          startNextSectionCountdown();
         }
-        state.countdownSeconds--;
-        if (state.countdownSeconds <= 0) {
-          clearInterval(state.countdownTimerId);
-          state.countdownTimerId = null;
-          goToSection(state.sectionIndex + 1);
-        } else {
-          renderMainStage();
-        }
-      }, 1000);
-    }
+      }
+    });
   }
 
   function goToSection(idx) {
     if (!state.lesson || !state.lesson.sections[idx]) return;
-    clearAllTimers();
-    stopVoiceSpeech();
+    stopAllAudio();
     state.sectionIndex = idx;
     state.quizResults = [];
     if (root.demoState) {
@@ -1338,14 +1421,16 @@
     const item = sec?.askPrompt?.suggestedQuestions?.[idx];
     if (!item) return;
 
+    stopAllAudio();
     state.askDrawerOpen = true;
+    state.askAnswerVoiceText = item.aVoice || item.aHtml;
     state.askAnswerHtml = `
       <div class="text-xs font-bold text-emerald-300">⚡ Phản hồi tức thì (0ms)</div>
       <div class="font-bold text-amber-200">❓ ${item.q}</div>
       <div>${item.aHtml}</div>
     `;
     renderMainStage();
-    speakTextWithSync(item.aVoice || item.aHtml, { autoAdvanceOnMute: false });
+    speakTextWithSync(state.askAnswerVoiceText, { autoAdvanceOnMute: false });
   }
 
   async function submitCustomAskQuestion(e) {
@@ -1355,8 +1440,10 @@
     if (!qText) return;
     if (input) input.value = '';
 
+    stopAllAudio();
     const sec = getCurrentSection();
     state.askDrawerOpen = true;
+    state.askAnswerVoiceText = '';
     state.askAnswerHtml = `<div class="text-xs font-bold text-emerald-300">❓ ${qText}</div><div id="cb-live-answer" class="pt-1 text-slate-200">Đang tìm câu trả lời siêu tốc...</div>`;
     renderMainStage();
 
@@ -1368,6 +1455,7 @@
     if (typeof root.getCachedAiResponse === 'function') {
       const cached = root.getCachedAiResponse(lessonName, secNum, qText);
       if (cached) {
+        state.askAnswerVoiceText = cached;
         state.askAnswerHtml = `<div class="text-xs font-bold text-emerald-300">⚡ 0ms • Từ bộ nhớ đệm</div><div class="font-bold text-amber-200">❓ ${qText}</div><div>${typeof root.parseMarkdownWithMath === 'function' ? root.parseMarkdownWithMath(cached) : cached}</div>`;
         renderMainStage();
         speakTextWithSync(cached, { autoAdvanceOnMute: false });
@@ -1379,6 +1467,7 @@
     if (typeof root.isPrestoredSuggestedQuestion === 'function' && root.isPrestoredSuggestedQuestion(qText) && typeof root.getLocalPedagogicalAnswer === 'function') {
       const sName = root.studentInfo?.name || 'em';
       const localAns = root.getLocalPedagogicalAnswer(qText, sName, sec, null);
+      state.askAnswerVoiceText = localAns.contentHtml;
       state.askAnswerHtml = `<div class="text-xs font-bold text-emerald-300">⚡ Phản hồi tức thì (0ms)</div><div class="font-bold text-amber-200">❓ ${localAns.title}</div><div>${localAns.contentHtml}</div>`;
       renderMainStage();
       speakTextWithSync(localAns.contentHtml, { autoAdvanceOnMute: false });
@@ -1423,6 +1512,7 @@
             root.setCachedAiResponse(lessonName, secNum, qText, res.fullText);
           }
           const rendered = typeof root.parseMarkdownWithMath === 'function' ? root.parseMarkdownWithMath(res.fullText) : res.fullText;
+          state.askAnswerVoiceText = res.fullText;
           state.askAnswerHtml = `<div class="font-bold text-amber-200">❓ ${qText}</div><div>${rendered}</div>`;
           renderMainStage();
           speakTextWithSync(res.fullText, { autoAdvanceOnMute: false });
@@ -1436,6 +1526,7 @@
     // 4. Local offline fallback
     if (typeof root.getLocalPedagogicalAnswer === 'function') {
       const localAns = root.getLocalPedagogicalAnswer(qText, root.studentInfo?.name || 'em', sec, null);
+      state.askAnswerVoiceText = localAns.contentHtml;
       state.askAnswerHtml = `<div class="font-bold text-amber-200">❓ ${localAns.title}</div><div>${localAns.contentHtml}</div>`;
       renderMainStage();
       speakTextWithSync(localAns.contentHtml, { autoAdvanceOnMute: false });
@@ -1487,8 +1578,8 @@
     const modal = ensureChalkboardModalDOM();
     if (!modal) return false;
 
-    clearAllTimers();
-    stopVoiceSpeech();
+    stopAllAudio();
+    preloadTeacherImages();
 
     state.lesson = resolved.lesson;
     state.lessonKey = resolved.lesson.lessonKey;
@@ -1513,8 +1604,7 @@
   function closeInteractiveChalkboard() {
     state.isOpen = false;
     state.isPlaying = false;
-    clearAllTimers();
-    stopVoiceSpeech();
+    stopAllAudio();
 
     if (doc.fullscreenElement && doc.exitFullscreen) {
       try { doc.exitFullscreen(); } catch (e) {}
@@ -1527,22 +1617,68 @@
     }
   }
 
+  function replayCurrentStageAudio() {
+    const sec = getCurrentSection();
+    if (!sec || !state.isOpen) return;
+    if (state.stage === 'LECTURE') {
+      startLectureStep(state.stepIndex, true);
+    } else if (state.stage === 'ASK_PAUSE') {
+      if (state.askDrawerOpen && state.askAnswerVoiceText) {
+        speakTextWithSync(state.askAnswerVoiceText, { autoAdvanceOnMute: false });
+      } else {
+        enterAskPauseStage(true);
+      }
+    } else if (state.stage === 'QUIZ') {
+      if (state.feedbackVoiceText) {
+        speakTextWithSync(state.feedbackVoiceText, { autoAdvanceOnMute: false });
+      } else {
+        const q = sec.quizQuestions[state.quizIndex];
+        if (q && q.voiceQuestion) speakTextWithSync(q.voiceQuestion, { autoAdvanceOnMute: false });
+      }
+    } else if (state.stage === 'SECTION_COMPLETE' && state.completionSummaryVoiceText) {
+      speakTextWithSync(state.completionSummaryVoiceText, { autoAdvanceOnMute: false, keepCountdown: true });
+    } else if (root.VietnameseTTS && typeof root.VietnameseTTS.retryLast === 'function') {
+      root.VietnameseTTS.retryLast();
+    }
+  }
+
   // Binding các handler điều khiển lên window
   root.openInteractiveChalkboard = openInteractiveChalkboard;
   root.closeInteractiveChalkboard = closeInteractiveChalkboard;
   root.resolveChalkboardLessonAndSection = resolveChalkboardLessonAndSection;
   root.cbGetState = () => state;
+  root.cbStopAllAudio = stopAllAudio;
+
+  root.cbGoToPhieu24 = function () {
+    const targetTitle = state.lesson?.lessonTitle || '';
+    const targetGrade = state.lesson?.grade || '12';
+    closeInteractiveChalkboard();
+    if (typeof root.goToPhieu24FromChalkboard === 'function') {
+      root.goToPhieu24FromChalkboard(targetTitle, targetGrade);
+      return;
+    }
+    if (typeof root.closeSgkLessonSelectorModal === 'function') {
+      try { root.closeSgkLessonSelectorModal(); } catch (e) {}
+    }
+    if (typeof root.switchStudyTab === 'function') {
+      root.switchStudyTab('tf');
+    }
+  };
 
   root.cbSwitchSection = function (idx) {
+    stopAllAudio();
     goToSection(idx);
   };
   root.cbJumpToLectureStep = function (idx) {
+    stopAllAudio();
     startLectureStep(idx, true);
   };
   root.cbJumpToAskPause = function () {
+    stopAllAudio();
     enterAskPauseStage(true);
   };
   root.cbJumpToQuiz = function (qIdx) {
+    stopAllAudio();
     enterQuizQuestion(qIdx || 0);
   };
   root.cbRevealAllLinesAndNext = function () {
@@ -1554,9 +1690,11 @@
       renderChalkboardLinesOnly();
       return;
     }
-    startLectureStep(state.stepIndex + 1, state.isPlaying);
+    stopAllAudio();
+    startLectureStep(state.stepIndex + 1, state.isPlaying || !state.isMuted);
   };
   root.cbPrevStep = function () {
+    stopAllAudio();
     if (state.stage === 'SECTION_COMPLETE') {
       const sec = getCurrentSection();
       enterQuizQuestion(Math.max(0, (sec?.quizQuestions?.length || 1) - 1));
@@ -1565,14 +1703,15 @@
       else enterAskPauseStage(true);
     } else if (state.stage === 'ASK_PAUSE') {
       const sec = getCurrentSection();
-      startLectureStep(Math.max(0, (sec?.lectureSteps?.length || 1) - 1), true);
+      startLectureStep(Math.max(0, (sec?.lectureSteps?.length || 1) - 1), state.isPlaying || !state.isMuted);
     } else if (state.stepIndex > 0) {
-      startLectureStep(state.stepIndex - 1, true);
+      startLectureStep(state.stepIndex - 1, state.isPlaying || !state.isMuted);
     } else if (state.sectionIndex > 0) {
       goToSection(state.sectionIndex - 1);
     }
   };
   root.cbNextStep = function () {
+    stopAllAudio();
     if (state.stage === 'LECTURE') {
       startLectureStep(state.stepIndex + 1, state.isPlaying || !state.isMuted);
     } else if (state.stage === 'ASK_PAUSE') {
@@ -1588,21 +1727,12 @@
   root.cbTogglePlay = function () {
     const sec = getCurrentSection();
     if (!sec) return;
-    if (state.stage !== 'LECTURE') {
-      // Phát lại âm thanh cho giai đoạn hiện tại
-      if (state.stage === 'ASK_PAUSE') enterAskPauseStage(true);
-      else if (state.stage === 'QUIZ') {
-        const q = sec.quizQuestions[state.quizIndex];
-        if (q) speakTextWithSync(q.voiceQuestion, { autoAdvanceOnMute: false });
-      }
-      return;
-    }
-    if (state.isPlaying) {
+    if (state.isSpeaking || (state.stage === 'LECTURE' && state.isPlaying)) {
       state.isPlaying = false;
-      stopVoiceSpeech();
+      stopAllAudio({ keepCountdown: true });
       updateControlsUI();
     } else {
-      startLectureStep(state.stepIndex, true);
+      replayCurrentStageAudio();
     }
   };
   root.cbSetSpeed = function (spd) {
@@ -1611,8 +1741,8 @@
       root.VietnameseTTS.setRate(state.speed);
     }
     updateControlsUI();
-    if (state.stage === 'LECTURE' && state.isPlaying) {
-      startLectureStep(state.stepIndex, true);
+    if (!state.isMuted && ((state.stage === 'LECTURE' && state.isPlaying) || state.isSpeaking)) {
+      replayCurrentStageAudio();
     }
   };
   root.cbSetVoiceGender = function (gender) {
@@ -1622,20 +1752,14 @@
     if (root.VietnameseTTS && typeof root.VietnameseTTS.setGender === 'function') {
       root.VietnameseTTS.setGender(nextGender);
     }
-    stopVoiceSpeech();
+    stopAllAudio({ keepCountdown: true });
     updateVoiceToastUI();
     updateControlsUI();
     updateTeacherAvatarSpeakingUI();
 
     if (state.isMuted || !state.isOpen) return;
-    const sec = getCurrentSection();
-    if (state.stage === 'LECTURE' && state.isPlaying) {
-      startLectureStep(state.stepIndex, true);
-    } else if (state.stage === 'ASK_PAUSE') {
-      enterAskPauseStage(true);
-    } else if (state.stage === 'QUIZ' && sec) {
-      const q = sec.quizQuestions[state.quizIndex];
-      if (q && q.voiceQuestion) speakTextWithSync(q.voiceQuestion, { autoAdvanceOnMute: false });
+    if (state.stage !== 'LECTURE' || state.isPlaying) {
+      replayCurrentStageAudio();
     }
   };
   root.cbRetryAudio = function () {
@@ -1652,17 +1776,7 @@
       }
       updateControlsUI();
     }
-    const sec = getCurrentSection();
-    if (state.stage === 'LECTURE') {
-      startLectureStep(state.stepIndex, true);
-    } else if (state.stage === 'ASK_PAUSE') {
-      enterAskPauseStage(true);
-    } else if (state.stage === 'QUIZ' && sec) {
-      const q = sec.quizQuestions[state.quizIndex];
-      if (q && q.voiceQuestion) speakTextWithSync(q.voiceQuestion, { autoAdvanceOnMute: false });
-    } else if (root.VietnameseTTS && typeof root.VietnameseTTS.retryLast === 'function') {
-      root.VietnameseTTS.retryLast();
-    }
+    replayCurrentStageAudio();
   };
   root.cbDismissVoiceToast = function () {
     state.missingVoiceMessage = '';
@@ -1674,9 +1788,9 @@
       root.VietnameseTTS.setMuted(state.isMuted);
     }
     if (state.isMuted) {
-      stopVoiceSpeech();
+      stopAllAudio({ keepCountdown: true });
     } else if (state.stage === 'LECTURE' && state.isPlaying) {
-      startLectureStep(state.stepIndex, true);
+      replayCurrentStageAudio();
     }
     updateControlsUI();
   };

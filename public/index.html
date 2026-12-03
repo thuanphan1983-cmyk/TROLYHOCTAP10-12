@@ -5334,6 +5334,100 @@
     window.handleSgkNextSection = handleSgkNextSection;
     window.updateSgkFocusNav = updateSgkFocusNav;
 
+    // Chuyển thẳng từ Video Bài Giảng Bảng Xanh sang tab "3. Phiếu 24 Ý" mà giữ nguyên bài học đang mở
+    window.goToPhieu24FromChalkboard = function (lessonTitle, grade) {
+      closeSgkLessonSelectorModal();
+      if (typeof closePeriodicModal === 'function') closePeriodicModal();
+      if (typeof closeExamPracticeModal === 'function') closeExamPracticeModal();
+      if (typeof window.toggleLectureDrawer === 'function') window.toggleLectureDrawer(false);
+
+      const mSetup = document.getElementById('modal-setup');
+      if (mSetup) {
+        mSetup.classList.add('hidden');
+        mSetup.classList.remove('flex');
+        mSetup.style.display = 'none';
+      }
+
+      const rawGrade = String(grade || (studentInfo && studentInfo.grade) || '12').replace(/[^0-9]/g, '');
+      const targetGrade = (rawGrade === '10' || rawGrade === '11') ? rawGrade : '12';
+      const fallbackTitle = (studentInfo && studentInfo.lesson) ? studentInfo.lesson : 'Bài 1: Tính đơn điệu và cực trị của hàm số';
+      const targetTitle = (lessonTitle && String(lessonTitle).trim()) ? String(lessonTitle).trim() : fallbackTitle;
+
+      const curActiveTitle = String((activeLesson && (activeLesson.lessonTitle || activeLesson.title)) || '').toLowerCase();
+      const normTarget = targetTitle.toLowerCase();
+      const isAlreadyMatchingLesson = Boolean(
+        activeLesson &&
+        !activeLesson.isChapterReview &&
+        !activeLesson.isPeriodicExam &&
+        !activeLesson.isTopicExam &&
+        Array.isArray(activeTFQuestions) &&
+        activeTFQuestions.length > 0 &&
+        (curActiveTitle === normTarget || curActiveTitle.includes(normTarget) || normTarget.includes(curActiveTitle))
+      );
+
+      if (!isAlreadyMatchingLesson) {
+        studentInfo.grade = 'Lớp ' + targetGrade;
+        studentInfo.lesson = targetTitle;
+        try {
+          localStorage.setItem('student_grade', studentInfo.grade);
+          localStorage.setItem('STUDENT_GRADE', studentInfo.grade);
+          localStorage.setItem('student_lesson', targetTitle);
+          localStorage.setItem('STUDENT_LESSON', targetTitle);
+        } catch (e) {}
+
+        if (typeof resolveKNTTLesson === 'function') {
+          activeLesson = resolveKNTTLesson(targetTitle, studentInfo.grade);
+        }
+        if (!activeLesson && typeof KNTT_GRADE_12_DB !== 'undefined') {
+          activeLesson = KNTT_GRADE_12_DB[0]?.lessons[0] || null;
+        }
+        if (activeLesson) {
+          activeLesson.isChapterReview = false;
+          activeLesson.isGraduationExam = false;
+          activeLesson.isPeriodicExam = false;
+          activeLesson.isTopicExam = false;
+          activeTFQuestions = activeLesson.tfQuestions || [];
+          activeSAQuestions = activeLesson.saQuestions || [];
+        }
+        window.activeLesson = activeLesson;
+        window.studentInfo = studentInfo;
+      }
+
+      // Đảm bảo luôn ở chế độ Học Bài Theo SGK (Focus Mode) + hiện thanh SGK Sub-nav
+      currentAppMode = 'sgk';
+      try { localStorage.setItem('CURRENT_APP_MODE', 'sgk'); } catch (e) {}
+      if (typeof updateNavButtonsActiveUI === 'function') updateNavButtonsActiveUI('sgk');
+
+      const pPeriodic = document.getElementById('panel-periodic');
+      if (pPeriodic) pPeriodic.classList.add('hidden');
+      const examSubNav = document.getElementById('exam-sub-nav');
+      if (examSubNav) {
+        examSubNav.classList.add('hidden');
+        examSubNav.classList.remove('flex');
+      }
+      const sgkSubNav = document.getElementById('sgk-sub-nav');
+      if (sgkSubNav) {
+        sgkSubNav.classList.remove('hidden');
+        sgkSubNav.classList.add('flex');
+      }
+      const flowBar = document.getElementById('flow-status-bar');
+      if (flowBar) flowBar.style.display = '';
+
+      if (typeof applySgkModeTabsUI === 'function') applySgkModeTabsUI();
+      enterSgkFocusMode((activeLesson && (activeLesson.lessonTitle || activeLesson.title)) || targetTitle, targetGrade);
+      updateSgkFocusNav();
+      updateStudentDisplayInfo();
+
+      if (currentTFIndex < 0 || currentTFIndex >= (activeTFQuestions ? activeTFQuestions.length : 0)) {
+        currentTFIndex = 0;
+      }
+      switchStudyTab('tf');
+
+      const pTf = document.getElementById('panel-tf');
+      if (pTf) pTf.scrollTop = 0;
+      try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) {}
+    };
+
     // Xử lý sự kiện khi học sinh bấm vào bất kỳ nút nào trong 3 nút điều hướng
     function handleNavButtonClick(mode) {
       pendingTargetMode = mode;

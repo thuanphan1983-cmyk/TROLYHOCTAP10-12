@@ -129,8 +129,17 @@
     if (rawText == null) return '';
     var text = String(rawText);
 
-    // Loai bo the HTML an toan neu co
-    text = text.replace(/<\/?(?:div|span|p|br|b|strong|i|em|u|ul|ol|li|table|thead|tbody|tr|td|th|sub|sup|code|pre)\b[^>]*>/gi, ' ');
+    // Loai bo the HTML an toan neu co va giai ma thuc the HTML co ban
+    text = text
+      .replace(/<\/?(?:div|span|p|br|b|strong|i|em|u|ul|ol|li|table|thead|tbody|tr|td|th|sub|sup|code|pre|h[1-6]|small)\b[^>]*>/gi, ' ')
+      .replace(/&nbsp;/gi, ' ')
+      .replace(/&amp;/gi, ' và ')
+      .replace(/&lt;/gi, '<')
+      .replace(/&gt;/gi, '>')
+      .replace(/&quot;/gi, ' ')
+      .replace(/&#39;/gi, "'")
+      .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}↗↘]/gu, ' ')
+      .replace(/\*\*|\*|`+/g, ' ');
 
     // Bo dau phan cach LaTeX $...$, $$...$$, \(...\), \[...\]
     text = text
@@ -592,13 +601,16 @@
           },
           body: chunk
         });
+        if (token !== playbackToken) throw new Error('CANCELLED');
         if (!resp.ok) throw new Error('FPT_HTTP_' + resp.status);
         var json = await resp.json();
+        if (token !== playbackToken) throw new Error('CANCELLED');
         if (!json || !json.async) throw new Error('FPT_NO_ASYNC_URL');
         playableUrl = json.async;
         audioCache.set(cacheKey, playableUrl);
       }
 
+      if (token !== playbackToken) throw new Error('CANCELLED');
       state.activeProvider = 'fpt-ai';
       state.activeVoiceName = 'FPT.AI (' + profile.fptVoice + ')';
       await playHtml5AudioUrl(playableUrl, token, state.rate);
@@ -631,6 +643,7 @@
             gender: profile.id
           })
         });
+        if (token !== playbackToken) throw new Error('CANCELLED');
 
         var ct = String((resp.headers && resp.headers.get && resp.headers.get('content-type')) || '').toLowerCase();
         if (resp.status === 404 || resp.status === 405 || (ct.indexOf('text/html') !== -1)) {
@@ -642,6 +655,7 @@
         }
 
         var blob = await resp.blob();
+        if (token !== playbackToken) throw new Error('CANCELLED');
         if (!blob || blob.size < 100) {
           throw new Error('EDGE_EMPTY_AUDIO');
         }
@@ -650,6 +664,7 @@
         audioCache.set(cacheKey, objectUrl);
       }
 
+      if (token !== playbackToken) throw new Error('CANCELLED');
       state.activeProvider = 'edge-neural';
       state.activeVoiceName = profile.edgeVoice;
       await playHtml5AudioUrl(objectUrl, token, state.rate);
@@ -863,7 +878,7 @@
           providerUsed = 'fpt-ai';
         }
       } catch (e) {
-        if (e && e.message === 'CANCELLED') return { ok: false, cancelled: true };
+        if ((e && e.message === 'CANCELLED') || myToken !== playbackToken) return { ok: false, cancelled: true };
       }
     }
 
@@ -875,7 +890,7 @@
           providerUsed = 'edge-neural';
         }
       } catch (e) {
-        if (e && e.message === 'CANCELLED') return { ok: false, cancelled: true };
+        if ((e && e.message === 'CANCELLED') || myToken !== playbackToken) return { ok: false, cancelled: true };
       }
     }
 
@@ -887,7 +902,7 @@
           providerUsed = 'google-tts';
         }
       } catch (e) {
-        if (e && e.message === 'CANCELLED') return { ok: false, cancelled: true };
+        if ((e && e.message === 'CANCELLED') || myToken !== playbackToken) return { ok: false, cancelled: true };
       }
     }
 

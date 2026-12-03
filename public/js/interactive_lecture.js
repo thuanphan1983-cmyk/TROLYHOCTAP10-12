@@ -1516,8 +1516,13 @@
   }
   if (typeof window !== 'undefined') window.resolveVideoSectionKey = resolveVideoSectionKey;
 
-  // Open exact video for a given lesson title and grade
+  // Open exact video for a given lesson title and grade (keeping selectedLesson + Focus Mode synced)
   function openInteractiveLectureForLesson(lessonTitle, grade) {
+    if (typeof window !== 'undefined' && typeof window.selectSgkLesson === 'function') {
+      try { window.selectSgkLesson(lessonTitle, grade); } catch (e) {}
+    } else if (typeof window !== 'undefined' && typeof window.closeSgkLessonSelectorModal === 'function') {
+      try { window.closeSgkLessonSelectorModal(); } catch (e) {}
+    }
     const secKey = resolveVideoSectionKey(lessonTitle, grade);
     if (typeof openInteractiveLecture === 'function') {
       openInteractiveLecture(secKey);
@@ -2545,6 +2550,11 @@
   // Open the Interactive Web Lecture Modal (ưu tiên hệ thống Bảng xanh Tương tác Thông minh nếu có)
   function openInteractiveLecture(sec) {
     const targetSec = sec || getCurrentLessonAndSectionKey() || 'muc1';
+    stopFallbackTimer();
+    isPlaying = false;
+    if (audioEl) {
+      try { audioEl.pause(); } catch (e) {}
+    }
     if (typeof window.openInteractiveChalkboard === 'function' && window.openInteractiveChalkboard(targetSec)) {
       return;
     }

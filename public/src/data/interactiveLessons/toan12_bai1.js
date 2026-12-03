@@ -70,7 +70,7 @@
               '• <span class="chalk-yellow">Hàm số nghịch biến (giảm)</span> trên $K$ nếu $\\forall x_1, x_2 \\in K, \\; x_1 < x_2 \\implies f(x_1) > f(x_2)$ <span style="color:#fda4af;">(đồ thị đi xuống $\\searrow$ từ trái sang phải)</span>.',
               '<div class="chalk-conclusion">Nhận xét: Hàm số đồng biến hoặc nghịch biến trên $K$ được gọi chung là hàm số <b>đơn điệu</b> trên $K$.</div>'
             ],
-            voiceText: 'Chào các em! Hôm nay thầy hướng dẫn các em Bài 1 Toán 12: Tính đơn điệu và cực trị của hàm số. Trước hết ta vào Mục 1: Tính đơn điệu của hàm số. Về định nghĩa: Hàm số y bằng f x được gọi là đồng biến trên khoảng K nếu khi x tăng từ x 1 đến x 2 thì giá trị f x cũng tăng, tức đồ thị đi lên từ trái sang phải. Ngược lại, hàm số nghịch biến trên khoảng K nếu khi x tăng thì f x giảm, đồ thị đi xuống từ trái sang phải.'
+            voiceText: 'Chào các em! Hôm nay thầy hướng dẫn các em Bài 1 Toán 12: Tính đơn điệu và cực trị của hàm số. Trước hết ta vào Mục 1: Tính đơn điệu của hàm số. Về định nghĩa: Hàm số y bằng f x đồng biến trên khoảng K nếu mọi x 1 nhỏ hơn x 2 thuộc K suy ra f x 1 nhỏ hơn f x 2, đồ thị đi lên từ trái sang phải. Ngược lại, hàm số nghịch biến trên khoảng K nếu x 1 nhỏ hơn x 2 suy ra f x 1 lớn hơn f x 2, đồ thị đi xuống từ trái sang phải. Nhận xét: Hàm số đồng biến hoặc nghịch biến trên K được gọi chung là hàm số đơn điệu trên K.'
           },
           {
             id: 'm1_lythuyet_2',

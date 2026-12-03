@@ -11,5 +11,6 @@ temp_audio_*/
 public/*
 !public/js/
 !public/src/
+!public/images/
 !public/index.html
 !public/audio/
