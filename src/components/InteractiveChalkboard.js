@@ -110,6 +110,11 @@
         overflow: hidden;
         z-index: 5;
       }
+      #cb-teacher-avatar-wrap {
+        animation: none !important;
+        transition: none !important;
+        transform: none !important;
+      }
       .chalk-teacher-real-img {
         position: absolute;
         bottom: 0;
@@ -122,6 +127,9 @@
         object-position: bottom right;
         pointer-events: none;
         user-select: none;
+        animation: none !important;
+        transition: none !important;
+        transform: none !important;
         filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.48));
       }
       /* Man hinh ngang / tablet: Trai 70% - Phai 30% */
@@ -250,8 +258,34 @@
         color: #f472b6;
         border-bottom: 1.5px dashed rgba(244, 114, 182, 0.55);
       }
+      @keyframes chalkWordFadeIn {
+        from { opacity: 0.15; }
+        to { opacity: 1; }
+      }
       .chalk-line-reveal {
         animation: chalkFadeSlide 0.32s ease-out both;
+      }
+      .chalk-tw-line-pending {
+        display: none !important;
+      }
+      .chalk-tw-hidden {
+        display: none !important;
+      }
+      .chalk-tw-cell-hidden {
+        opacity: 0 !important;
+      }
+      .chalk-tw-shown {
+        animation: chalkWordFadeIn 0.12s ease-out both;
+      }
+      .chalk-tw-caret {
+        display: inline-block;
+        width: 2.5px;
+        height: 1.05em;
+        background: #fde047;
+        vertical-align: text-bottom;
+        margin-left: 3px;
+        border-radius: 1px;
+        opacity: 0.9;
       }
 
       /* BẢNG BIẾN THIÊN & XÉT DẤU CHUẨN SGK (CHỈ 1 VẠCH DỌC PHÂN CÁCH CỘT TIÊU ĐỀ, 0 LƯỚI DỌC) */
@@ -414,7 +448,16 @@
     activeSpeechToken: 0,
     quizAutoAdvanceTimer: null,
     mouthTimerId: null,
-    mouthFrameOpen: false
+    mouthFrameOpen: false,
+    isTypingLine: false,
+    typingTimerId: null,
+    typingTokenCount: 0,
+    typingRevealedCount: 0,
+    typingLastProgress: 0,
+    typingHasExternalProgress: false,
+    activeTypingLineEl: null,
+    activeTypingUnits: [],
+    activeTypingCaretEl: null
   };
 
   function clearSpeechTimers() {
@@ -422,9 +465,226 @@
     state.speechTimers = [];
   }
 
+  function removeTypingCaret() {
+    const caret = state.activeTypingCaretEl;
+    state.activeTypingCaretEl = null;
+    if (caret && caret.parentNode && typeof caret.parentNode.removeChild === 'function') {
+      try { caret.parentNode.removeChild(caret); } catch (e) {}
+    }
+  }
+
+  function revealFullElement(el) {
+    if (!el) return;
+    if (el.classList && typeof el.classList.remove === 'function') {
+      el.classList.remove('chalk-tw-line-pending', 'chalk-tw-hidden', 'chalk-tw-cell-hidden');
+    }
+    if (typeof el.querySelectorAll === 'function') {
+      try {
+        el.querySelectorAll('.chalk-tw-hidden, .chalk-tw-cell-hidden, .chalk-tw-line-pending').forEach((node) => {
+          node.classList.remove('chalk-tw-hidden', 'chalk-tw-cell-hidden', 'chalk-tw-line-pending');
+        });
+        el.querySelectorAll('.chalk-tw-caret').forEach((caret) => {
+          if (caret.parentNode) caret.parentNode.removeChild(caret);
+        });
+      } catch (e) {}
+    }
+  }
+
+  function applyTypewriterRevealCount(targetCount, options) {
+    const opts = options || {};
+    const units = Array.isArray(state.activeTypingUnits) ? state.activeTypingUnits : [];
+    const total = Math.max(0, state.typingTokenCount || units.length);
+    const clamped = Math.max(0, Math.min(total, targetCount));
+
+    if (clamped > 0 && state.activeTypingLineEl && state.activeTypingLineEl.classList) {
+      state.activeTypingLineEl.classList.remove('chalk-tw-line-pending');
+    }
+
+    let lastInlineNode = null;
+    if (units.length > 0) {
+      for (let i = 0; i < clamped && i < units.length; i++) {
+        const u = units[i];
+        if (!u || !u.el || !u.el.classList) continue;
+        const wasHidden = u.el.classList.contains(u.hiddenClass);
+        if (wasHidden) {
+          u.el.classList.remove(u.hiddenClass);
+          if (!opts.skipAnimation) {
+            u.el.classList.add('chalk-tw-shown');
+          }
+        }
+        if (!u.isTableCell) {
+          lastInlineNode = u.el;
+        }
+      }
+    }
+
+    state.typingRevealedCount = clamped;
+
+    if (clamped >= total && total > 1) {
+      removeTypingCaret();
+      state.isTypingLine = false;
+      updateTeacherAvatarSpeakingUI();
+    } else if (clamped >= total) {
+      removeTypingCaret();
+    } else if (!opts.hideCaret && lastInlineNode && lastInlineNode.parentNode && doc && typeof doc.createElement === 'function') {
+      let caret = state.activeTypingCaretEl;
+      if (!caret) {
+        caret = doc.createElement('span');
+        caret.className = 'chalk-tw-caret';
+        state.activeTypingCaretEl = caret;
+      }
+      try {
+        lastInlineNode.parentNode.insertBefore(caret, lastInlineNode.nextSibling);
+      } catch (e) {}
+    }
+
+    if (clamped > 0 && doc) {
+      const boardEl = doc.getElementById('cb-main-board');
+      if (boardEl) {
+        try { boardEl.scrollTop = boardEl.scrollHeight; } catch (e) {}
+      }
+    }
+  }
+
+  function stopLineTypewriter(options) {
+    const opts = options || {};
+    if (state.typingTimerId) {
+      clearInterval(state.typingTimerId);
+      clearTimeout(state.typingTimerId);
+      state.typingTimerId = null;
+    }
+    if (opts.revealAll) {
+      if (state.activeTypingUnits && state.activeTypingUnits.length) {
+        applyTypewriterRevealCount(state.activeTypingUnits.length, { skipAnimation: true, hideCaret: true });
+      }
+      if (state.activeTypingLineEl) {
+        revealFullElement(state.activeTypingLineEl);
+      }
+    }
+    removeTypingCaret();
+    state.isTypingLine = false;
+    if (opts.clearRefs !== false) {
+      state.activeTypingUnits = [];
+      state.activeTypingLineEl = null;
+      state.typingTokenCount = 0;
+      state.typingRevealedCount = 0;
+      state.typingLastProgress = 0;
+      state.typingHasExternalProgress = false;
+    }
+  }
+
+  function prepareLineTypewriterTokens(rootEl, options) {
+    const opts = options || {};
+    if (!rootEl || !rootEl.childNodes || !rootEl.childNodes.length || !doc || typeof doc.createTextNode !== 'function') {
+      return [];
+    }
+
+    const units = [];
+    if (!opts.keepBoxVisible && rootEl.classList && typeof rootEl.classList.add === 'function') {
+      rootEl.classList.add('chalk-tw-line-pending');
+    }
+
+    function pushUnit(el, isTableCell) {
+      if (!el || !el.classList) return;
+      const hiddenClass = isTableCell ? 'chalk-tw-cell-hidden' : 'chalk-tw-hidden';
+      el.classList.remove('chalk-tw-shown');
+      el.classList.add(hiddenClass);
+      units.push({ el: el, hiddenClass: hiddenClass, isTableCell: Boolean(isTableCell) });
+    }
+
+    // Idempotent reuse if already tokenized (e.g., replayCurrentStageAudio)
+    if (typeof rootEl.querySelectorAll === 'function') {
+      const existing = rootEl.querySelectorAll('.chalk-tw-unit-inline, .chalk-tw-unit-cell');
+      if (existing && existing.length > 0) {
+        existing.forEach((node) => {
+          pushUnit(node, node.classList.contains('chalk-tw-unit-cell'));
+        });
+        return units;
+      }
+    }
+
+    function tokenizeTable(tableEl) {
+      const cells = typeof tableEl.querySelectorAll === 'function' ? tableEl.querySelectorAll('td, th') : [];
+      cells.forEach((cell) => {
+        const hasVisibleContent = Boolean(
+          (cell.textContent && cell.textContent.trim().length > 0) ||
+          (typeof cell.querySelector === 'function' && cell.querySelector('svg, .katex, .chalk-double-bar'))
+        );
+        if (!hasVisibleContent) return;
+        const innerWrap = doc.createElement('span');
+        innerWrap.className = 'chalk-tw-unit-cell';
+        innerWrap.style.display = 'inline-block';
+        innerWrap.style.width = '100%';
+        while (cell.firstChild) {
+          innerWrap.appendChild(cell.firstChild);
+        }
+        cell.appendChild(innerWrap);
+        pushUnit(innerWrap, true);
+      });
+    }
+
+    function walk(node) {
+      const children = Array.from(node.childNodes || []);
+      for (let i = 0; i < children.length; i++) {
+        const child = children[i];
+        if (!child) continue;
+
+        if (child.nodeType === 3) {
+          const val = child.nodeValue || '';
+          if (!val) continue;
+          const leadingWsMatch = /^\s+/.exec(val);
+          const leadingWs = leadingWsMatch ? leadingWsMatch[0] : '';
+          const rest = leadingWs ? val.slice(leadingWs.length) : val;
+          const parts = rest.match(/\S+\s*/g) || [];
+          if (!parts.length) continue;
+
+          const frag = doc.createDocumentFragment ? doc.createDocumentFragment() : null;
+          if (!frag) continue;
+          if (leadingWs) {
+            frag.appendChild(doc.createTextNode(leadingWs));
+          }
+          parts.forEach((part) => {
+            const span = doc.createElement('span');
+            span.className = 'chalk-tw-token chalk-tw-unit-inline';
+            span.appendChild(doc.createTextNode(part));
+            pushUnit(span, false);
+            frag.appendChild(span);
+          });
+          if (child.parentNode) {
+            child.parentNode.replaceChild(frag, child);
+          }
+          continue;
+        }
+
+        if (child.nodeType === 1) {
+          const tag = String(child.tagName || '').toLowerCase();
+          if (tag === 'br') continue;
+          const cls = child.classList;
+          if (
+            tag === 'svg' ||
+            (cls && (cls.contains('katex') || cls.contains('katex-display') || cls.contains('chalk-double-bar')))
+          ) {
+            if (cls) cls.add('chalk-tw-unit-inline');
+            pushUnit(child, false);
+            continue;
+          }
+          if (tag === 'table' || (cls && cls.contains('chalk-bbt-table'))) {
+            tokenizeTable(child);
+            continue;
+          }
+          walk(child);
+        }
+      }
+    }
+
+    walk(rootEl);
+    return units;
+  }
+
   function clearAllTimers(options) {
     const keepCountdown = Boolean(options && options.keepCountdown);
     clearSpeechTimers();
+    stopLineTypewriter({ revealAll: Boolean(options && options.revealLine), clearRefs: true });
     if (!keepCountdown && state.countdownTimerId) {
       clearInterval(state.countdownTimerId);
       state.countdownTimerId = null;
@@ -444,13 +704,14 @@
   }
 
   /**
-   * Ngắt sạch TOÀN BỘ luồng âm thanh cũ, speechSynthesis và mọi timer đang chờ
+   * Ngắt sạch TOÀN BỘ luồng âm thanh cũ, timer chạy chữ, speechSynthesis và mọi timer đang chờ
    */
   function stopAllAudio(options) {
     state.activeSpeechToken++;
     clearAllTimers(options);
     stopMouthLipSync();
     state.isSpeaking = false;
+    state.isTypingLine = false;
     state.currentUtterance = null;
     try {
       if (root.VietnameseTTS && typeof root.VietnameseTTS.stop === 'function') {
@@ -494,9 +755,17 @@
   }
 
   function estimateSpeechDurationMs(text, rate) {
-    const words = String(text || '').trim().split(/\s+/).filter(Boolean).length;
-    const msPerWord = 420 / (rate || DEFAULT_SPEED);
-    return Math.max(2400, Math.round(words * msPerWord));
+    if (root.VietnameseTTS && typeof root.VietnameseTTS.estimateSpeechDurationMs === 'function') {
+      return root.VietnameseTTS.estimateSpeechDurationMs(text, rate || DEFAULT_SPEED);
+    }
+    const clean = String(text || '').trim();
+    if (!clean) return 1000;
+    const words = clean.split(/\s+/).filter(Boolean).length;
+    const commaCount = (clean.match(/[,;:]/g) || []).length;
+    const stopCount = (clean.match(/[.!?]/g) || []).length;
+    const effRate = rate || DEFAULT_SPEED;
+    const ms = ((words * 255) + (commaCount * 170) + (stopCount * 300)) / effRate;
+    return Math.max(950, Math.round(ms));
   }
 
   function updateVoiceToastUI() {
@@ -515,13 +784,18 @@
   }
 
   /**
-   * Đọc giọng Tiếng Việt chuẩn (Cloud HTML5 <audio> Nam/Nữ -> Web Speech vi-VN nghiêm ngặt, KHÔNG fallback tiếng Anh)
-   * đồng bộ hiệu ứng viết từng dòng phấn lên bảng xanh.
+   * Đọc giọng Tiếng Việt chuẩn (Cloud HTML5 <audio> NamMinh -> Web Speech vi-VN nghiêm ngặt, KHÔNG fallback tiếng Anh)
+   * đồng bộ hiệu ứng chạy chữ từng từ/cụm theo tốc độ đọc & tiến độ audio thực tế.
    */
   function speakTextWithSync(text, options) {
     const opts = options || {};
     const onDone = typeof opts.onDone === 'function' ? opts.onDone : null;
     const lineCount = opts.lineCount || 0;
+    const typingEl = opts.typingEl || null;
+    let typingUnits = Array.isArray(opts.typingUnits) ? opts.typingUnits : null;
+    if (typingEl && !typingUnits) {
+      typingUnits = prepareLineTypewriterTokens(typingEl, { keepBoxVisible: Boolean(opts.keepBoxVisible) });
+    }
 
     stopAllAudio({ keepCountdown: Boolean(opts.keepCountdown) });
     const myToken = state.activeSpeechToken;
@@ -531,13 +805,87 @@
       : rawClean;
 
     if (!speechText) {
+      if (typingEl) revealFullElement(typingEl);
       if (onDone) onDone();
       return;
     }
 
     const totalEstMs = estimateSpeechDurationMs(speechText, state.speed);
+    const wordTokens = speechText.split(/\s+/).filter(Boolean).length;
+    const totalTokens = (typingUnits && typingUnits.length > 0) ? typingUnits.length : Math.max(1, wordTokens);
 
-    // Lên lịch viết từng dòng phấn khớp thời điểm giọng đọc thực sự bắt đầu
+    state.activeTypingLineEl = typingEl;
+    state.activeTypingUnits = typingUnits || [];
+    state.typingTokenCount = totalTokens;
+    state.typingRevealedCount = 0;
+    state.typingLastProgress = 0;
+    state.typingHasExternalProgress = false;
+
+    const syncTypewriterToProgress = (rawProgress, exactChunkMs) => {
+      if (state.activeSpeechToken !== myToken || !state.isOpen) return;
+      const clampedProg = Math.max(0, Math.min(1, Number(rawProgress) || 0));
+      const scaled = Math.min(1, clampedProg / 0.97);
+      const monotonic = Math.max(state.typingLastProgress, scaled);
+      state.typingLastProgress = monotonic;
+
+      const targetCount = totalTokens > 0
+        ? Math.max(1, Math.min(totalTokens, Math.ceil(totalTokens * monotonic)))
+        : 0;
+      if (targetCount > state.typingRevealedCount || !state.isTypingLine && targetCount < totalTokens) {
+        if (targetCount < totalTokens) {
+          state.isTypingLine = true;
+        }
+        applyTypewriterRevealCount(targetCount, { hideCaret: Boolean(opts.hideCaret) });
+      }
+    };
+
+    let typewriterStarted = false;
+    const beginActiveTypewriter = (twOpts) => {
+      const cfg = twOpts || {};
+      if (state.activeSpeechToken !== myToken || !state.isOpen) return;
+
+      if (!typewriterStarted) {
+        typewriterStarted = true;
+        state.isTypingLine = true;
+        applyTypewriterRevealCount(Math.min(totalTokens, 1), { hideCaret: Boolean(opts.hideCaret) });
+        updateTeacherAvatarSpeakingUI();
+      } else if (state.typingRevealedCount < totalTokens) {
+        state.isTypingLine = true;
+        updateTeacherAvatarSpeakingUI();
+      }
+
+      if (state.typingTimerId) {
+        clearInterval(state.typingTimerId);
+        state.typingTimerId = null;
+      }
+
+      if (!cfg.hasExactDuration && totalTokens > 1) {
+        const startFrac = typeof cfg.startFrac === 'number' ? cfg.startFrac : state.typingLastProgress;
+        const endFrac = typeof cfg.endFrac === 'number' ? cfg.endFrac : 1;
+        const chunkEstMs = Math.max(600, Math.round((cfg.durationMs || totalEstMs) * 0.94));
+        const startedAt = Date.now();
+        state.typingTimerId = setInterval(() => {
+          if (state.activeSpeechToken !== myToken || !state.isOpen) {
+            if (state.typingTimerId) {
+              clearInterval(state.typingTimerId);
+              state.typingTimerId = null;
+            }
+            return;
+          }
+          if (state.typingHasExternalProgress) return;
+          const elapsed = Date.now() - startedAt;
+          const localFrac = Math.min(1, elapsed / chunkEstMs);
+          const globalFrac = startFrac + (endFrac - startFrac) * localFrac;
+          syncTypewriterToProgress(globalFrac, chunkEstMs);
+          if (state.typingRevealedCount >= totalTokens && state.typingTimerId) {
+            clearInterval(state.typingTimerId);
+            state.typingTimerId = null;
+          }
+        }, 50);
+      }
+    };
+
+    // Fallback lên lịch dòng nếu gọi qua lineCount cũ
     let linesScheduled = false;
     const scheduleLineReveals = () => {
       if (linesScheduled) return;
@@ -560,11 +908,15 @@
     };
 
     const scheduleSilentFallback = (factor) => {
+      state.isSpeaking = false;
       scheduleLineReveals();
+      const fallbackWait = Math.min(7800, Math.max(1800, Math.round(totalEstMs * (factor || 0.65))));
+      beginActiveTypewriter({ durationMs: fallbackWait, hasExactDuration: false });
+      updateTeacherAvatarSpeakingUI();
       if (opts.autoAdvanceOnMute !== false && onDone) {
-        const fallbackWait = Math.min(7800, Math.max(3200, Math.round(totalEstMs * (factor || 0.65))));
         const tid = setTimeout(() => {
           if (state.activeSpeechToken !== myToken || !state.isOpen) return;
+          stopLineTypewriter({ revealAll: true });
           onDone();
         }, fallbackWait);
         state.speechTimers.push(tid);
@@ -575,13 +927,15 @@
       state.isSpeaking = false;
       updateTeacherAvatarSpeakingUI();
       updateControlsUI();
-      scheduleSilentFallback(0.6);
+      scheduleSilentFallback(0.65);
       return;
     }
 
     // Ưu tiên tuyệt đối module VietnameseTTS (FPT.AI / Edge Neural NamMinh / Google TTS HTML5 <audio> / strict vi-VN)
     if (root.VietnameseTTS && typeof root.VietnameseTTS.speak === 'function') {
-      state.isSpeaking = true;
+      const supportsRealPlaying = Boolean(root.VietnameseTTS.supportsPlayingEvent);
+      state.isSpeaking = !supportsRealPlaying;
+      state.isTypingLine = !supportsRealPlaying;
       state.missingVoiceMessage = '';
       updateVoiceToastUI();
       updateTeacherAvatarSpeakingUI();
@@ -592,13 +946,15 @@
         if (finished || state.activeSpeechToken !== myToken) return;
         finished = true;
         clearSpeechTimers();
+        const isMissing = Boolean(res && res.missingViVoice);
+        stopLineTypewriter({ revealAll: !isMissing });
         state.isSpeaking = false;
         state.activeAudioProvider = res && res.provider ? res.provider : null;
         updateTeacherAvatarSpeakingUI();
         updateControlsUI();
 
-        if (res && res.missingViVoice) {
-          scheduleSilentFallback(0.65);
+        if (isMissing) {
+          scheduleSilentFallback(0.7);
         } else if (onDone && state.isOpen) {
           onDone();
         }
@@ -618,12 +974,41 @@
         rate: state.speed,
         onStart: () => {
           if (state.activeSpeechToken !== myToken) return;
+          state.missingVoiceMessage = '';
+          updateVoiceToastUI();
+          scheduleLineReveals();
+          if (!supportsRealPlaying) {
+            state.isSpeaking = true;
+            beginActiveTypewriter({ durationMs: totalEstMs, hasExactDuration: false });
+            updateTeacherAvatarSpeakingUI();
+            updateControlsUI();
+          }
+        },
+        onPlaying: (info) => {
+          if (state.activeSpeechToken !== myToken || !state.isOpen) return;
           state.isSpeaking = true;
           state.missingVoiceMessage = '';
           updateVoiceToastUI();
+          beginActiveTypewriter({
+            durationMs: (info && info.chunkDurationMs) || totalEstMs,
+            startFrac: info && typeof info.chunkStartFrac === 'number' ? info.chunkStartFrac : 0,
+            endFrac: info && typeof info.chunkEndFrac === 'number' ? info.chunkEndFrac : 1,
+            hasExactDuration: Boolean(info && info.hasExactDuration)
+          });
           updateTeacherAvatarSpeakingUI();
           updateControlsUI();
-          scheduleLineReveals();
+        },
+        onProgress: (ev) => {
+          if (state.activeSpeechToken !== myToken || !state.isOpen || !ev) return;
+          if (!state.isSpeaking) {
+            state.isSpeaking = true;
+          }
+          state.typingHasExternalProgress = true;
+          if (state.typingTimerId) {
+            clearInterval(state.typingTimerId);
+            state.typingTimerId = null;
+          }
+          syncTypewriterToProgress(ev.progress, ev.chunkDurationMs);
         },
         onMissingVoice: (info) => {
           if (state.activeSpeechToken !== myToken) return;
@@ -644,15 +1029,12 @@
       updateVoiceToastUI();
       updateTeacherAvatarSpeakingUI();
       updateControlsUI();
-      scheduleSilentFallback(0.65);
+      scheduleSilentFallback(0.7);
       return;
     }
 
-    state.isSpeaking = true;
     state.missingVoiceMessage = '';
     updateVoiceToastUI();
-    updateTeacherAvatarSpeakingUI();
-    updateControlsUI();
     scheduleLineReveals();
 
     try {
@@ -665,10 +1047,20 @@
       state.currentUtterance = utter;
 
       let finished = false;
+      let startedSpeech = false;
+      const startWebSpeechTyping = () => {
+        if (startedSpeech || finished || state.activeSpeechToken !== myToken) return;
+        startedSpeech = true;
+        state.isSpeaking = true;
+        beginActiveTypewriter({ durationMs: totalEstMs, hasExactDuration: false });
+        updateTeacherAvatarSpeakingUI();
+        updateControlsUI();
+      };
       const finishOnce = () => {
         if (finished || state.activeSpeechToken !== myToken) return;
         finished = true;
         clearSpeechTimers();
+        stopLineTypewriter({ revealAll: true });
         state.isSpeaking = false;
         state.currentUtterance = null;
         updateTeacherAvatarSpeakingUI();
@@ -676,6 +1068,14 @@
         if (onDone && state.isOpen) onDone();
       };
 
+      utter.onstart = startWebSpeechTyping;
+      utter.onboundary = (ev) => {
+        if (!startedSpeech) startWebSpeechTyping();
+        if (ev && typeof ev.charIndex === 'number' && speechText.length > 0) {
+          state.typingHasExternalProgress = true;
+          syncTypewriterToProgress(ev.charIndex / speechText.length, totalEstMs);
+        }
+      };
       utter.onend = finishOnce;
       utter.onerror = finishOnce;
 
@@ -687,11 +1087,13 @@
       state.speechTimers.push(watchdog);
 
       root.speechSynthesis.speak(utter);
+      const startKick = setTimeout(startWebSpeechTyping, 80);
+      state.speechTimers.push(startKick);
     } catch (e) {
       state.isSpeaking = false;
       updateTeacherAvatarSpeakingUI();
       updateControlsUI();
-      scheduleSilentFallback(0.65);
+      scheduleSilentFallback(0.7);
     }
   }
 
@@ -850,6 +1252,10 @@
     return modal;
   }
 
+  function canAnimateTeacherLipSync() {
+    return Boolean(state.isOpen && !state.isMuted && state.isSpeaking && state.isTypingLine);
+  }
+
   function updateTeacherAvatarSpeakingUI() {
     if (!doc) return;
     const img = doc.getElementById('cb-teacher-avatar-img');
@@ -862,12 +1268,12 @@
           }
         };
       }
-      if (state.isSpeaking && !state.isMuted) {
+      if (canAnimateTeacherLipSync()) {
         if (!state.mouthTimerId) {
           state.mouthFrameOpen = true;
           img.src = TEACHER_SPEAKING_SRC;
           state.mouthTimerId = setInterval(() => {
-            if (!state.isSpeaking || state.isMuted || !state.isOpen) {
+            if (!canAnimateTeacherLipSync()) {
               stopMouthLipSync();
               img.src = TEACHER_IDLE_SRC;
               return;
@@ -958,25 +1364,49 @@
     }
   }
 
-  function renderChalkboardLinesOnly() {
-    if (!doc) return;
+  function renderChalkboardLinesOnly(options) {
+    if (!doc) return null;
+    const opts = options || {};
     const sec = getCurrentSection();
-    if (!sec || state.stage !== 'LECTURE') return;
+    if (!sec || state.stage !== 'LECTURE') return null;
     const step = sec.lectureSteps[state.stepIndex];
     const linesWrap = doc.getElementById('cb-lecture-lines');
-    if (!step || !linesWrap) return;
+    if (!step || !linesWrap) return null;
 
-    const showCount = state.revealedLines > 0
+    const showCount = state.revealedLines >= 0
       ? Math.min(step.lines.length, state.revealedLines)
       : step.lines.length;
     const existingCount = linesWrap.children.length;
 
+    // Bảo đảm các dòng trước đó luôn hiển thị đầy đủ
+    for (let j = 0; j < Math.min(existingCount, showCount - (opts.prepareTypingForLast ? 1 : 0)); j++) {
+      revealFullElement(linesWrap.children[j]);
+    }
+
+    let preparedTarget = null;
     for (let i = existingCount; i < showCount; i++) {
       const div = doc.createElement('div');
       div.className = 'chalk-line-reveal text-[17px] sm:text-[19px] leading-relaxed text-[#f8fafc]';
       div.innerHTML = step.lines[i];
       linesWrap.appendChild(div);
       renderMathInContainer(div);
+
+      if (opts.prepareTypingForLast && i === showCount - 1) {
+        preparedTarget = {
+          el: div,
+          units: prepareLineTypewriterTokens(div, { keepBoxVisible: false })
+        };
+      }
+    }
+
+    if (!preparedTarget && opts.prepareTypingForLast && showCount > 0 && linesWrap.children[showCount - 1]) {
+      const lastEl = linesWrap.children[showCount - 1];
+      lastEl.innerHTML = step.lines[showCount - 1];
+      renderMathInContainer(lastEl);
+      preparedTarget = {
+        el: lastEl,
+        units: prepareLineTypewriterTokens(lastEl, { keepBoxVisible: false })
+      };
     }
 
     if (showCount > existingCount && showCount > 1) {
@@ -985,6 +1415,8 @@
         try { boardEl.scrollTop = boardEl.scrollHeight; } catch (e) {}
       }
     }
+
+    return preparedTarget;
   }
 
   function renderMainStage() {
@@ -1044,7 +1476,7 @@
 
           <div class="p-4 sm:p-5 rounded-2xl border-2 border-amber-300/80 bg-amber-400/10 space-y-2">
             <div class="chalk-yellow text-xl sm:text-2xl">🦉 Thầy hỏi em:</div>
-            <p class="text-lg sm:text-xl text-[#f8fafc] leading-relaxed">
+            <p id="cb-ask-prompt-text" class="text-lg sm:text-xl text-[#f8fafc] leading-relaxed">
               "${sec.askPrompt.bubbleText}"
             </p>
           </div>
@@ -1126,19 +1558,19 @@
         feedbackHtml = `
           <div class="p-3.5 rounded-xl border-2 border-amber-400 bg-amber-500/15 text-amber-100 space-y-1 chalk-line-reveal">
             <div class="font-black text-amber-300 flex items-center gap-1.5"><span>💡 Gợi ý lần 1 (Còn 2 lượt thử):</span></div>
-            <div class="text-base sm:text-lg">${state.feedbackTextHtml}</div>
+            <div id="cb-quiz-feedback-text" class="text-base sm:text-lg">${state.feedbackTextHtml}</div>
           </div>`;
       } else if (state.feedbackMode === 'hint2') {
         feedbackHtml = `
           <div class="p-3.5 rounded-xl border-2 border-pink-400 bg-pink-500/15 text-pink-100 space-y-1 chalk-line-reveal">
             <div class="font-black text-pink-300 flex items-center gap-1.5"><span>🔍 Gợi ý lần 2 (Cơ hội chọn cuối cùng!):</span></div>
-            <div class="text-base sm:text-lg">${state.feedbackTextHtml}</div>
+            <div id="cb-quiz-feedback-text" class="text-base sm:text-lg">${state.feedbackTextHtml}</div>
           </div>`;
       } else if (state.feedbackMode === 'correct') {
         feedbackHtml = `
           <div class="p-3.5 rounded-xl border-2 border-emerald-400 bg-emerald-500/20 text-emerald-100 flex flex-wrap items-center justify-between gap-2 chalk-line-reveal">
             <div>
-              <div class="font-black text-emerald-300 text-lg">🌟 ${state.feedbackTextHtml}</div>
+              <div id="cb-quiz-feedback-text" class="font-black text-emerald-300 text-lg">🌟 ${state.feedbackTextHtml}</div>
               <div class="text-sm text-emerald-100/90 mt-0.5">Đáp án chuẩn: <b>${q.correct}</b></div>
             </div>
             <button type="button" onclick="window.cbAdvanceNextQuiz()" class="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm cursor-pointer transition shadow">
@@ -1154,7 +1586,7 @@
                 ${state.quizIndex + 1 < sec.quizQuestions.length ? 'Câu tiếp theo ▶' : 'Tổng kết Mục ' + sec.sectionNumber + ' ▶'}
               </button>
             </div>
-            <div class="text-base sm:text-lg text-[#f8fafc] leading-relaxed">${state.feedbackTextHtml}</div>
+            <div id="cb-quiz-feedback-text" class="text-base sm:text-lg text-[#f8fafc] leading-relaxed">${state.feedbackTextHtml}</div>
           </div>`;
       }
 
@@ -1170,7 +1602,7 @@
           </div>
 
           <div class="p-4 rounded-xl bg-slate-950/40 border border-emerald-700/60 text-lg sm:text-xl leading-relaxed text-[#f8fafc]">
-            <span class="chalk-yellow">Câu ${state.quizIndex + 1}:</span> ${q.questionHtml}
+            <span class="chalk-yellow">Câu ${state.quizIndex + 1}:</span> <span id="cb-quiz-question-text">${q.questionHtml}</span>
           </div>
 
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -1221,7 +1653,7 @@
               </span>
             </div>
             ${hasNextSection ? `
-              <p class="text-base sm:text-lg text-[#f8fafc] pt-1">
+              <p id="cb-complete-summary-text" class="text-base sm:text-lg text-[#f8fafc] pt-1">
                 Thầy trò mình cùng tiếp tục sang <span class="chalk-yellow">${nextSec.sectionTitle}</span> nhé!
               </p>
               <div class="flex flex-wrap items-center gap-3 pt-1">
@@ -1231,7 +1663,7 @@
                 ${state.countdownTimerId ? `<button type="button" onclick="window.cbCancelAutoAdvance()" class="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 text-xs font-bold border border-slate-700 cursor-pointer">Giữ lại xem thêm</button>` : ''}
               </div>
             ` : `
-              <p class="text-base sm:text-lg text-emerald-200 pt-1">
+              <p id="cb-complete-summary-text" class="text-base sm:text-lg text-emerald-200 pt-1">
                 Em đã chinh phục trọn vẹn cả 2 mục của <b>${state.lesson.lessonTitle}</b>! Các bài tập thực hành đã được mở khóa sẵn sàng.
               </p>
               <div class="flex flex-wrap items-center gap-2.5 pt-1">
@@ -1296,12 +1728,13 @@
 
     state.segmentIndex = segIdx;
     state.revealedLines = segIdx + 1;
-    renderChalkboardLinesOnly();
+    const preparedTarget = renderChalkboardLinesOnly({ prepareTypingForLast: true });
 
     const segVoices = getStepSegmentVoices(step);
     const voicePiece = segVoices[segIdx] || '';
 
     if (!voicePiece) {
+      if (preparedTarget && preparedTarget.el) revealFullElement(preparedTarget.el);
       const tid = setTimeout(() => {
         if (!state.isOpen || !state.isPlaying || state.stage !== 'LECTURE' || state.stepIndex !== idx) return;
         playLectureSegment(idx, segIdx + 1);
@@ -1312,6 +1745,8 @@
 
     speakTextWithSync(voicePiece, {
       lineCount: 0,
+      typingEl: preparedTarget ? preparedTarget.el : null,
+      typingUnits: preparedTarget ? preparedTarget.units : null,
       autoAdvanceOnMute: true,
       onDone: () => {
         if (!state.isOpen || !state.isPlaying || state.stage !== 'LECTURE' || state.stepIndex !== idx) return;
@@ -1342,7 +1777,7 @@
     const clampedSeg = Math.max(0, Math.min(totalLines - 1, typeof startSegIdx === 'number' ? startSegIdx : 0));
 
     state.segmentIndex = autoSpeak ? clampedSeg : totalLines - 1;
-    state.revealedLines = autoSpeak ? (clampedSeg + 1) : totalLines;
+    state.revealedLines = autoSpeak ? clampedSeg : totalLines;
     state.isPlaying = Boolean(autoSpeak);
 
     renderMainStage();
@@ -1366,7 +1801,11 @@
     renderMainStage();
 
     if (speakPrompt && sec.askPrompt?.voiceText) {
-      speakTextWithSync(sec.askPrompt.voiceText, { autoAdvanceOnMute: false });
+      speakTextWithSync(sec.askPrompt.voiceText, {
+        typingEl: doc ? doc.getElementById('cb-ask-prompt-text') : null,
+        keepBoxVisible: true,
+        autoAdvanceOnMute: false
+      });
     }
   }
 
@@ -1394,7 +1833,11 @@
 
     const q = sec.quizQuestions[qIdx];
     if (q && q.voiceQuestion) {
-      speakTextWithSync(q.voiceQuestion, { autoAdvanceOnMute: false });
+      speakTextWithSync(q.voiceQuestion, {
+        typingEl: doc ? doc.getElementById('cb-quiz-question-text') : null,
+        keepBoxVisible: true,
+        autoAdvanceOnMute: false
+      });
     }
   }
 
@@ -1422,6 +1865,8 @@
 
       renderMainStage();
       speakTextWithSync(praiseText, {
+        typingEl: doc ? doc.getElementById('cb-quiz-feedback-text') : null,
+        keepBoxVisible: true,
         onDone: () => {
           if (state.isOpen && state.stage === 'QUIZ' && state.questionSolved) {
             state.quizAutoAdvanceTimer = setTimeout(() => {
@@ -1444,13 +1889,21 @@
       state.feedbackTextHtml = q.hint1Html;
       state.feedbackVoiceText = q.hint1Voice || q.hint1Html;
       renderMainStage();
-      speakTextWithSync(state.feedbackVoiceText, { autoAdvanceOnMute: false });
+      speakTextWithSync(state.feedbackVoiceText, {
+        typingEl: doc ? doc.getElementById('cb-quiz-feedback-text') : null,
+        keepBoxVisible: true,
+        autoAdvanceOnMute: false
+      });
     } else if (state.attemptCount === 2) {
       state.feedbackMode = 'hint2';
       state.feedbackTextHtml = q.hint2Html;
       state.feedbackVoiceText = q.hint2Voice || q.hint2Html;
       renderMainStage();
-      speakTextWithSync(state.feedbackVoiceText, { autoAdvanceOnMute: false });
+      speakTextWithSync(state.feedbackVoiceText, {
+        typingEl: doc ? doc.getElementById('cb-quiz-feedback-text') : null,
+        keepBoxVisible: true,
+        autoAdvanceOnMute: false
+      });
     } else {
       // Sai lần 3 -> Chốt đáp án đúng & giải thích chi tiết từng bước
       state.questionSolved = true;
@@ -1463,7 +1916,11 @@
         passed: false
       };
       renderMainStage();
-      speakTextWithSync(state.feedbackVoiceText, { autoAdvanceOnMute: false });
+      speakTextWithSync(state.feedbackVoiceText, {
+        typingEl: doc ? doc.getElementById('cb-quiz-feedback-text') : null,
+        keepBoxVisible: true,
+        autoAdvanceOnMute: false
+      });
     }
   }
 
@@ -1523,6 +1980,8 @@
     state.completionSummaryVoiceText = msg;
 
     speakTextWithSync(msg, {
+      typingEl: doc ? doc.getElementById('cb-complete-summary-text') : null,
+      keepBoxVisible: true,
       autoAdvanceOnMute: true,
       keepCountdown: true,
       onDone: () => {
@@ -1558,10 +2017,14 @@
     state.askAnswerHtml = `
       <div class="text-xs font-bold text-emerald-300">⚡ Phản hồi tức thì (0ms)</div>
       <div class="font-bold text-amber-200">❓ ${item.q}</div>
-      <div>${item.aHtml}</div>
+      <div id="cb-ask-answer-body">${item.aHtml}</div>
     `;
     renderMainStage();
-    speakTextWithSync(state.askAnswerVoiceText, { autoAdvanceOnMute: false });
+    speakTextWithSync(state.askAnswerVoiceText, {
+      typingEl: doc ? doc.getElementById('cb-ask-answer-body') : null,
+      keepBoxVisible: true,
+      autoAdvanceOnMute: false
+    });
   }
 
   async function submitCustomAskQuestion(e) {
@@ -1587,9 +2050,9 @@
       const cached = root.getCachedAiResponse(lessonName, secNum, qText);
       if (cached) {
         state.askAnswerVoiceText = cached;
-        state.askAnswerHtml = `<div class="text-xs font-bold text-emerald-300">⚡ 0ms • Từ bộ nhớ đệm</div><div class="font-bold text-amber-200">❓ ${qText}</div><div>${typeof root.parseMarkdownWithMath === 'function' ? root.parseMarkdownWithMath(cached) : cached}</div>`;
+        state.askAnswerHtml = `<div class="text-xs font-bold text-emerald-300">⚡ 0ms • Từ bộ nhớ đệm</div><div class="font-bold text-amber-200">❓ ${qText}</div><div id="cb-ask-answer-body">${typeof root.parseMarkdownWithMath === 'function' ? root.parseMarkdownWithMath(cached) : cached}</div>`;
         renderMainStage();
-        speakTextWithSync(cached, { autoAdvanceOnMute: false });
+        speakTextWithSync(cached, { typingEl: doc ? doc.getElementById('cb-ask-answer-body') : null, keepBoxVisible: true, autoAdvanceOnMute: false });
         return;
       }
     }
@@ -1599,9 +2062,9 @@
       const sName = root.studentInfo?.name || 'em';
       const localAns = root.getLocalPedagogicalAnswer(qText, sName, sec, null);
       state.askAnswerVoiceText = localAns.contentHtml;
-      state.askAnswerHtml = `<div class="text-xs font-bold text-emerald-300">⚡ Phản hồi tức thì (0ms)</div><div class="font-bold text-amber-200">❓ ${localAns.title}</div><div>${localAns.contentHtml}</div>`;
+      state.askAnswerHtml = `<div class="text-xs font-bold text-emerald-300">⚡ Phản hồi tức thì (0ms)</div><div class="font-bold text-amber-200">❓ ${localAns.title}</div><div id="cb-ask-answer-body">${localAns.contentHtml}</div>`;
       renderMainStage();
-      speakTextWithSync(localAns.contentHtml, { autoAdvanceOnMute: false });
+      speakTextWithSync(localAns.contentHtml, { typingEl: doc ? doc.getElementById('cb-ask-answer-body') : null, keepBoxVisible: true, autoAdvanceOnMute: false });
       return;
     }
 
@@ -1644,9 +2107,9 @@
           }
           const rendered = typeof root.parseMarkdownWithMath === 'function' ? root.parseMarkdownWithMath(res.fullText) : res.fullText;
           state.askAnswerVoiceText = res.fullText;
-          state.askAnswerHtml = `<div class="font-bold text-amber-200">❓ ${qText}</div><div>${rendered}</div>`;
+          state.askAnswerHtml = `<div class="font-bold text-amber-200">❓ ${qText}</div><div id="cb-ask-answer-body">${rendered}</div>`;
           renderMainStage();
-          speakTextWithSync(res.fullText, { autoAdvanceOnMute: false });
+          speakTextWithSync(res.fullText, { typingEl: doc ? doc.getElementById('cb-ask-answer-body') : null, keepBoxVisible: true, autoAdvanceOnMute: false });
           return;
         }
       } catch (err) {
@@ -1658,9 +2121,9 @@
     if (typeof root.getLocalPedagogicalAnswer === 'function') {
       const localAns = root.getLocalPedagogicalAnswer(qText, root.studentInfo?.name || 'em', sec, null);
       state.askAnswerVoiceText = localAns.contentHtml;
-      state.askAnswerHtml = `<div class="font-bold text-amber-200">❓ ${localAns.title}</div><div>${localAns.contentHtml}</div>`;
+      state.askAnswerHtml = `<div class="font-bold text-amber-200">❓ ${localAns.title}</div><div id="cb-ask-answer-body">${localAns.contentHtml}</div>`;
       renderMainStage();
-      speakTextWithSync(localAns.contentHtml, { autoAdvanceOnMute: false });
+      speakTextWithSync(localAns.contentHtml, { typingEl: doc ? doc.getElementById('cb-ask-answer-body') : null, keepBoxVisible: true, autoAdvanceOnMute: false });
     }
   }
 
@@ -1761,19 +2224,19 @@
       startLectureStep(state.stepIndex, true, state.segmentIndex);
     } else if (state.stage === 'ASK_PAUSE') {
       if (state.askDrawerOpen && state.askAnswerVoiceText) {
-        speakTextWithSync(state.askAnswerVoiceText, { autoAdvanceOnMute: false });
+        speakTextWithSync(state.askAnswerVoiceText, { typingEl: doc ? doc.getElementById('cb-ask-answer-body') : null, keepBoxVisible: true, autoAdvanceOnMute: false });
       } else {
         enterAskPauseStage(true);
       }
     } else if (state.stage === 'QUIZ') {
       if (state.feedbackVoiceText) {
-        speakTextWithSync(state.feedbackVoiceText, { autoAdvanceOnMute: false });
+        speakTextWithSync(state.feedbackVoiceText, { typingEl: doc ? doc.getElementById('cb-quiz-feedback-text') : null, keepBoxVisible: true, autoAdvanceOnMute: false });
       } else {
         const q = sec.quizQuestions[state.quizIndex];
-        if (q && q.voiceQuestion) speakTextWithSync(q.voiceQuestion, { autoAdvanceOnMute: false });
+        if (q && q.voiceQuestion) speakTextWithSync(q.voiceQuestion, { typingEl: doc ? doc.getElementById('cb-quiz-question-text') : null, keepBoxVisible: true, autoAdvanceOnMute: false });
       }
     } else if (state.stage === 'SECTION_COMPLETE' && state.completionSummaryVoiceText) {
-      speakTextWithSync(state.completionSummaryVoiceText, { autoAdvanceOnMute: false, keepCountdown: true });
+      speakTextWithSync(state.completionSummaryVoiceText, { typingEl: doc ? doc.getElementById('cb-complete-summary-text') : null, keepBoxVisible: true, autoAdvanceOnMute: false, keepCountdown: true });
     } else if (root.VietnameseTTS && typeof root.VietnameseTTS.retryLast === 'function') {
       root.VietnameseTTS.retryLast();
     }
@@ -1822,9 +2285,14 @@
     const sec = getCurrentSection();
     if (!sec) return;
     const step = sec.lectureSteps[state.stepIndex];
-    if (step && state.revealedLines < step.lines.length) {
+    if (step && (state.revealedLines < step.lines.length || state.isTypingLine)) {
+      stopAllAudio();
+      state.isPlaying = false;
       state.revealedLines = step.lines.length;
       renderChalkboardLinesOnly();
+      const linesWrap = doc ? doc.getElementById('cb-lecture-lines') : null;
+      if (linesWrap) revealFullElement(linesWrap);
+      updateControlsUI();
       return;
     }
     stopAllAudio();

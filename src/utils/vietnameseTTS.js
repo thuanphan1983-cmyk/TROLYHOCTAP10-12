@@ -447,10 +447,43 @@
     return Math.min(2, Math.max(0.5, num));
   }
 
+  function estimateSpeechDurationMs(speechText, rate) {
+    var clean = String(speechText || '').trim();
+    if (!clean) return 0;
+    var words = clean.split(/\s+/).filter(Boolean).length;
+    var commaCount = (clean.match(/[,;:]/g) || []).length;
+    var stopCount = (clean.match(/[.!?]/g) || []).length;
+    var effectiveRate = clampRate(rate || DEFAULT_RATE);
+    var speechMs = ((words * 255) + (commaCount * 170) + (stopCount * 300)) / effectiveRate;
+    return Math.max(950, Math.round(speechMs));
+  }
+
+  function buildChunkMetaList(chunks, speechText, rate, opts) {
+    var lengths = chunks.map(function (c) { return Math.max(1, String(c || '').length); });
+    var totalLen = lengths.reduce(function (a, b) { return a + b; }, 0) || 1;
+    var acc = 0;
+    return chunks.map(function (c, idx) {
+      var startFrac = acc / totalLen;
+      acc += lengths[idx];
+      var endFrac = (idx === chunks.length - 1) ? 1 : (acc / totalLen);
+      return {
+        chunkIndex: idx,
+        totalChunks: chunks.length,
+        chunkText: c,
+        chunkStartFrac: startFrac,
+        chunkEndFrac: endFrac,
+        estChunkMs: estimateSpeechDurationMs(c, rate),
+        totalSpeechText: speechText,
+        onPlaying: opts && typeof opts.onPlaying === 'function' ? opts.onPlaying : null,
+        onProgress: opts && typeof opts.onProgress === 'function' ? opts.onProgress : null
+      };
+    });
+  }
+
   /**
    * Phat mot nguon am thanh (Blob URL hoac HTTP URL) qua HTML5 <audio> duy nhat
    */
-  function playHtml5AudioUrl(url, token, rate) {
+  function playHtml5AudioUrl(url, token, rate, meta) {
     return new Promise(function (resolve, reject) {
       if (token !== playbackToken) {
         reject(new Error('CANCELLED'));
@@ -466,19 +499,60 @@
       activeAudio = audio;
       var settled = false;
       var startTimer = null;
+      var progressTimer = null;
+      var playingFired = false;
       var myCancel = null;
+      var chunkMeta = meta || {};
+      var startFrac = typeof chunkMeta.chunkStartFrac === 'number' ? chunkMeta.chunkStartFrac : 0;
+      var endFrac = typeof chunkMeta.chunkEndFrac === 'number' ? chunkMeta.chunkEndFrac : 1;
 
       try { audio.crossOrigin = 'anonymous'; } catch (e) {}
       try { audio.setAttribute && audio.setAttribute('referrerpolicy', 'no-referrer'); } catch (e) {}
       audio.preload = 'auto';
       audio.playbackRate = clampRate(rate);
 
+      function computeDurationMs() {
+        var effRate = clampRate(state.rate);
+        if (typeof audio.duration === 'number' && isFinite(audio.duration) && audio.duration > 0.12) {
+          return Math.round((audio.duration * 1000) / effRate);
+        }
+        return chunkMeta.estChunkMs || 1800;
+      }
+
+      function emitProgress() {
+        if (settled || token !== playbackToken || state.isPaused || audio.paused) return;
+        if (typeof chunkMeta.onProgress !== 'function') return;
+        var effRate = clampRate(state.rate);
+        var durSec = (typeof audio.duration === 'number' && isFinite(audio.duration) && audio.duration > 0.12)
+          ? audio.duration
+          : ((chunkMeta.estChunkMs || 1800) * effRate) / 1000;
+        var curSec = (typeof audio.currentTime === 'number' && isFinite(audio.currentTime)) ? audio.currentTime : 0;
+        var localFrac = Math.max(0, Math.min(1, durSec > 0 ? (curSec / durSec) : 0));
+        var globalFrac = startFrac + (endFrac - startFrac) * localFrac;
+        try {
+          chunkMeta.onProgress({
+            progress: globalFrac,
+            localProgress: localFrac,
+            chunkIndex: chunkMeta.chunkIndex || 0,
+            totalChunks: chunkMeta.totalChunks || 1,
+            chunkDurationMs: computeDurationMs(),
+            provider: state.activeProvider
+          });
+        } catch (e) {}
+      }
+
       function cleanupListeners() {
         if (startTimer) {
           clearTimeout(startTimer);
           startTimer = null;
         }
+        if (progressTimer) {
+          clearInterval(progressTimer);
+          progressTimer = null;
+        }
         audio.onplaying = null;
+        audio.ontimeupdate = null;
+        audio.ondurationchange = null;
         audio.onended = null;
         audio.onerror = null;
         if (activeAudio === audio) {
@@ -504,6 +578,18 @@
 
       function succeed() {
         if (settled) return;
+        if (typeof chunkMeta.onProgress === 'function' && token === playbackToken) {
+          try {
+            chunkMeta.onProgress({
+              progress: endFrac,
+              localProgress: 1,
+              chunkIndex: chunkMeta.chunkIndex || 0,
+              totalChunks: chunkMeta.totalChunks || 1,
+              chunkDurationMs: computeDurationMs(),
+              provider: state.activeProvider
+            });
+          } catch (e) {}
+        }
         settled = true;
         cleanupListeners();
         resolve();
@@ -525,7 +611,29 @@
           return;
         }
         audio.playbackRate = clampRate(state.rate);
+        if (!playingFired) {
+          playingFired = true;
+          if (typeof chunkMeta.onPlaying === 'function') {
+            try {
+              chunkMeta.onPlaying({
+                provider: state.activeProvider,
+                chunkIndex: chunkMeta.chunkIndex || 0,
+                totalChunks: chunkMeta.totalChunks || 1,
+                chunkStartFrac: startFrac,
+                chunkEndFrac: endFrac,
+                chunkDurationMs: computeDurationMs(),
+                hasExactDuration: Boolean(typeof audio.duration === 'number' && isFinite(audio.duration) && audio.duration > 0.12)
+              });
+            } catch (e) {}
+          }
+        }
+        if (!progressTimer && typeof chunkMeta.onProgress === 'function') {
+          progressTimer = setInterval(emitProgress, 50);
+        }
       };
+
+      audio.ontimeupdate = emitProgress;
+      audio.ondurationchange = emitProgress;
 
       audio.onended = function () {
         succeed();
@@ -550,6 +658,9 @@
             fail(new Error('CANCELLED'));
           } else {
             audio.playbackRate = clampRate(state.rate);
+            if (!playingFired && !audio.paused && typeof audio.onplaying === 'function') {
+              audio.onplaying();
+            }
           }
         }).catch(function (err) {
           fail(err);
@@ -561,12 +672,13 @@
   /**
    * Provider 1: FPT.AI TTS (neu giao vien/he thong cau hinh API Key)
    */
-  async function trySpeakViaFptAI(speechText, gender, token) {
+  async function trySpeakViaFptAI(speechText, gender, token, opts) {
     var apiKey = getConfiguredFptKey();
     if (!apiKey || typeof root.fetch !== 'function') return false;
 
     var profile = VOICE_PROFILES[gender] || VOICE_PROFILES.male;
     var chunks = chunkTextForTTS(speechText, 450);
+    var metas = buildChunkMetaList(chunks, speechText, state.rate, opts);
 
     for (var i = 0; i < chunks.length; i++) {
       if (token !== playbackToken) return true;
@@ -597,7 +709,7 @@
       if (token !== playbackToken) throw new Error('CANCELLED');
       state.activeProvider = 'fpt-ai';
       state.activeVoiceName = 'FPT.AI (' + profile.fptVoice + ')';
-      await playHtml5AudioUrl(playableUrl, token, state.rate);
+      await playHtml5AudioUrl(playableUrl, token, state.rate, metas[i]);
     }
     return true;
   }
@@ -605,11 +717,12 @@
   /**
    * Provider 2: Microsoft Edge Neural TTS qua Vercel API Route (/api/tts)
    */
-  async function trySpeakViaEdgeApi(speechText, gender, token) {
+  async function trySpeakViaEdgeApi(speechText, gender, token, opts) {
     if (!canUseEdgeApiEndpoint() || typeof root.fetch !== 'function') return false;
 
     var profile = VOICE_PROFILES[gender] || VOICE_PROFILES.male;
     var chunks = chunkTextForTTS(speechText, 380);
+    var metas = buildChunkMetaList(chunks, speechText, state.rate, opts);
 
     for (var i = 0; i < chunks.length; i++) {
       if (token !== playbackToken) return true;
@@ -651,7 +764,7 @@
       if (token !== playbackToken) throw new Error('CANCELLED');
       state.activeProvider = 'edge-neural';
       state.activeVoiceName = profile.edgeVoice;
-      await playHtml5AudioUrl(objectUrl, token, state.rate);
+      await playHtml5AudioUrl(objectUrl, token, state.rate, metas[i]);
     }
     return true;
   }
@@ -663,17 +776,18 @@
     return 'https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=vi&q=' + encodeURIComponent(chunkText);
   }
 
-  async function trySpeakViaGoogleTts(speechText, token) {
+  async function trySpeakViaGoogleTts(speechText, token, opts) {
     var isOnline = (root && root.navigator && root.navigator.onLine === false) ? false : true;
     if (!isOnline) throw new Error('OFFLINE');
 
     var chunks = chunkTextForTTS(speechText, MAX_CHUNK_LEN);
+    var metas = buildChunkMetaList(chunks, speechText, state.rate, opts);
     for (var i = 0; i < chunks.length; i++) {
       if (token !== playbackToken) return true;
       var url = buildGoogleTtsUrl(chunks[i]);
       state.activeProvider = 'google-tts';
       state.activeVoiceName = 'Google Cloud Tiếng Việt (vi-VN)';
-      await playHtml5AudioUrl(url, token, state.rate);
+      await playHtml5AudioUrl(url, token, state.rate, metas[i]);
     }
     return true;
   }
@@ -682,7 +796,7 @@
    * Provider 4 (Offline Fallback): Web Speech API VOI BO LOC NGHIEM NGAT vi-VN.
    * Neu khong co giong vi-VN -> KHONG doc tieng Anh, bao loi cho UI hien toast.
    */
-  async function trySpeakViaStrictWebSpeech(speechText, gender, token) {
+  async function trySpeakViaStrictWebSpeech(speechText, gender, token, opts) {
     if (!root || !root.speechSynthesis || typeof root.SpeechSynthesisUtterance !== 'function') {
       return { ok: false, reason: 'NO_SPEECH_SYNTHESIS' };
     }
@@ -698,6 +812,9 @@
     state.activeVoiceName = viVoice.name || 'Web Speech (vi-VN)';
     state.missingViVoice = false;
 
+    var estMs = estimateSpeechDurationMs(speechText, state.rate);
+    var playingFired = false;
+
     await new Promise(function (resolve) {
       var synth = root.speechSynthesis;
       try { synth.cancel(); } catch (e) {}
@@ -711,6 +828,23 @@
 
       var settled = false;
       var myCancel = null;
+      function emitPlayStart() {
+        if (playingFired || settled || token !== playbackToken) return;
+        playingFired = true;
+        if (opts && typeof opts.onPlaying === 'function') {
+          try {
+            opts.onPlaying({
+              provider: 'web-speech-vi',
+              chunkIndex: 0,
+              totalChunks: 1,
+              chunkStartFrac: 0,
+              chunkEndFrac: 1,
+              chunkDurationMs: estMs,
+              hasExactDuration: false
+            });
+          } catch (e) {}
+        }
+      }
       function done() {
         if (settled) return;
         settled = true;
@@ -720,11 +854,29 @@
       }
       myCancel = done;
       activePlaybackCancel = myCancel;
+      utt.onstart = emitPlayStart;
+      utt.onboundary = function (ev) {
+        if (!playingFired) emitPlayStart();
+        if (opts && typeof opts.onProgress === 'function' && ev && typeof ev.charIndex === 'number' && speechText.length > 0) {
+          try {
+            opts.onProgress({
+              progress: Math.max(0, Math.min(1, ev.charIndex / speechText.length)),
+              chunkIndex: 0,
+              totalChunks: 1,
+              chunkDurationMs: estMs,
+              provider: 'web-speech-vi'
+            });
+          } catch (e) {}
+        }
+      };
       utt.onend = done;
       utt.onerror = done;
 
       try {
         synth.speak(utt);
+        setTimeout(function () {
+          if (!settled && !playingFired && token === playbackToken) emitPlayStart();
+        }, 60);
       } catch (e) {
         done();
       }
@@ -857,7 +1009,7 @@
     // 1. FPT.AI
     if (!completed && myToken === playbackToken) {
       try {
-        if (await trySpeakViaFptAI(speechText, gender, myToken)) {
+        if (await trySpeakViaFptAI(speechText, gender, myToken, opts)) {
           completed = true;
           providerUsed = 'fpt-ai';
         }
@@ -869,7 +1021,7 @@
     // 2. Microsoft Edge Neural TTS via /api/tts
     if (!completed && myToken === playbackToken) {
       try {
-        if (await trySpeakViaEdgeApi(speechText, gender, myToken)) {
+        if (await trySpeakViaEdgeApi(speechText, gender, myToken, opts)) {
           completed = true;
           providerUsed = 'edge-neural';
         }
@@ -881,7 +1033,7 @@
     // 3. Google Translate TTS (<audio> tl=vi)
     if (!completed && myToken === playbackToken) {
       try {
-        if (await trySpeakViaGoogleTts(speechText, myToken)) {
+        if (await trySpeakViaGoogleTts(speechText, myToken, opts)) {
           completed = true;
           providerUsed = 'google-tts';
         }
@@ -892,7 +1044,7 @@
 
     // 4. Web Speech API voi bo loc NGHIEM NGAT vi-VN (khong doc tieng Anh)
     if (!completed && myToken === playbackToken) {
-      var wsRes = await trySpeakViaStrictWebSpeech(speechText, gender, myToken);
+      var wsRes = await trySpeakViaStrictWebSpeech(speechText, gender, myToken, opts);
       if (wsRes.cancelled || myToken !== playbackToken) {
         return { ok: false, cancelled: true };
       }
@@ -955,10 +1107,12 @@
 
   return {
     __isVietnameseTTS: true,
+    supportsPlayingEvent: true,
     VOICE_PROFILES: VOICE_PROFILES,
     MAX_CHUNK_LEN: MAX_CHUNK_LEN,
     mathToVietnameseSpeech: mathToVietnameseSpeech,
     chunkTextForTTS: chunkTextForTTS,
+    estimateSpeechDurationMs: estimateSpeechDurationMs,
     isVietnameseVoice: isVietnameseVoice,
     pickStrictVietnameseWebVoice: pickStrictVietnameseWebVoice,
     speak: speak,
