@@ -12,5 +12,8 @@
     "kntt"
   ],
   "author": "",
-  "license": "ISC"
+  "license": "ISC",
+  "dependencies": {
+    "msedge-tts": "^2.1.1"
+  }
 }

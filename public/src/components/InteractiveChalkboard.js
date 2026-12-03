@@ -301,6 +301,11 @@
     isSpeaking: false,
     isMuted: false,
     speed: 1.0,
+    voiceGender: (root.VietnameseTTS && typeof root.VietnameseTTS.getState === 'function')
+      ? root.VietnameseTTS.getState().gender
+      : 'male',
+    missingVoiceMessage: '',
+    activeAudioProvider: null,
     // Quiz Socratic 3-attempt state
     quizIndex: 0,
     attemptCount: 0,
@@ -345,6 +350,11 @@
     state.isSpeaking = false;
     state.currentUtterance = null;
     try {
+      if (root.VietnameseTTS && typeof root.VietnameseTTS.stop === 'function') {
+        root.VietnameseTTS.stop();
+      }
+    } catch (e) {}
+    try {
       if (typeof root.speechSynthesis !== 'undefined') {
         root.speechSynthesis.cancel();
       }
@@ -356,9 +366,12 @@
     if (typeof root.speechSynthesis === 'undefined') return null;
     const voices = root.speechSynthesis.getVoices() || [];
     if (!voices.length) return null;
+    if (root.VietnameseTTS && typeof root.VietnameseTTS.pickStrictVietnameseWebVoice === 'function') {
+      return root.VietnameseTTS.pickStrictVietnameseWebVoice(voices, state.voiceGender);
+    }
     return (
-      voices.find((v) => v.lang && v.lang.toLowerCase() === 'vi-vn' && /nam\s*minh|google|an\b|hoai\s*my|linh/i.test(v.name)) ||
-      voices.find((v) => v.lang && v.lang.toLowerCase().startsWith('vi')) ||
+      voices.find((v) => v.lang && /^vi([-_]|$)/i.test(v.lang) && /nam\s*minh|minhquang|leminh|\ban\b|\bminh\b|male/i.test(v.name || '')) ||
+      voices.find((v) => v.lang && /^vi([-_]|$)/i.test(v.lang)) ||
       null
     );
   }
@@ -369,9 +382,24 @@
     return Math.max(2600, Math.round(words * msPerWord));
   }
 
+  function updateVoiceToastUI() {
+    if (!doc) return;
+    const toast = doc.getElementById('cb-voice-toast');
+    const msgEl = doc.getElementById('cb-voice-toast-msg');
+    if (!toast) return;
+    if (state.missingVoiceMessage) {
+      if (msgEl) msgEl.textContent = state.missingVoiceMessage;
+      toast.classList.remove('hidden');
+      toast.classList.add('flex');
+    } else {
+      toast.classList.add('hidden');
+      toast.classList.remove('flex');
+    }
+  }
+
   /**
-   * Đọc giọng tiếng Việt (vi-VN) đồng bộ hiệu ứng viết từng dòng phấn.
-   * Có bộ hẹn giờ dự phòng nếu trình duyệt không hỗ trợ SpeechSynthesis hoặc bị tắt tiếng.
+   * Đọc giọng Tiếng Việt chuẩn (Cloud HTML5 <audio> Nam/Nữ -> Web Speech vi-VN nghiêm ngặt, KHÔNG fallback tiếng Anh)
+   * đồng bộ hiệu ứng viết từng dòng phấn lên bảng xanh.
    */
   function speakTextWithSync(text, options) {
     const opts = options || {};
@@ -380,14 +408,17 @@
 
     stopVoiceSpeech();
     const myToken = state.activeSpeechToken;
-    const cleanText = String(text || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    const rawClean = String(text || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    const speechText = (root.VietnameseTTS && typeof root.VietnameseTTS.mathToVietnameseSpeech === 'function')
+      ? root.VietnameseTTS.mathToVietnameseSpeech(rawClean)
+      : rawClean;
 
-    if (!cleanText) {
+    if (!speechText) {
       if (onDone) onDone();
       return;
     }
 
-    const totalEstMs = estimateSpeechDurationMs(cleanText, state.speed);
+    const totalEstMs = estimateSpeechDurationMs(speechText, state.speed);
 
     // Hẹn giờ viết từng dòng phấn lên bảng xanh đồng bộ giọng đọc
     if (lineCount > 1 && state.revealedLines < lineCount) {
@@ -406,31 +437,99 @@
       }
     }
 
-    const canSpeak = !state.isMuted && typeof root.speechSynthesis !== 'undefined' && typeof SpeechSynthesisUtterance !== 'undefined';
-
-    if (!canSpeak) {
-      if (opts.autoAdvanceOnMute !== false) {
-        state.isSpeaking = false;
-        const fallbackWait = state.isMuted ? Math.min(7000, Math.max(3200, Math.round(totalEstMs * 0.6))) : totalEstMs;
+    const scheduleSilentFallback = (factor) => {
+      if (opts.autoAdvanceOnMute !== false && onDone) {
+        const fallbackWait = Math.min(7800, Math.max(3200, Math.round(totalEstMs * (factor || 0.65))));
         const tid = setTimeout(() => {
           if (state.activeSpeechToken !== myToken || !state.isOpen) return;
-          if (onDone) onDone();
+          onDone();
         }, fallbackWait);
         state.speechTimers.push(tid);
       }
+    };
+
+    if (state.isMuted) {
+      state.isSpeaking = false;
+      updateTeacherAvatarSpeakingUI();
+      scheduleSilentFallback(0.6);
+      return;
+    }
+
+    // Ưu tiên tuyệt đối module VietnameseTTS (FPT.AI / Edge Neural NamMinh / Google TTS HTML5 <audio> / strict vi-VN)
+    if (root.VietnameseTTS && typeof root.VietnameseTTS.speak === 'function') {
+      state.isSpeaking = true;
+      state.missingVoiceMessage = '';
+      updateVoiceToastUI();
+      updateTeacherAvatarSpeakingUI();
+
+      let finished = false;
+      const finishOnce = (res) => {
+        if (finished || state.activeSpeechToken !== myToken) return;
+        finished = true;
+        state.isSpeaking = false;
+        state.activeAudioProvider = res && res.provider ? res.provider : null;
+        updateTeacherAvatarSpeakingUI();
+        updateControlsUI();
+
+        if (res && res.missingViVoice) {
+          scheduleSilentFallback(0.65);
+        } else if (onDone && state.isOpen) {
+          onDone();
+        }
+      };
+
+      const maxWaitMs = Math.max(22000, totalEstMs * 3);
+      const watchdog = setTimeout(() => {
+        if (!finished && state.activeSpeechToken === myToken) {
+          finishOnce({ provider: 'watchdog' });
+        }
+      }, maxWaitMs);
+      state.speechTimers.push(watchdog);
+
+      root.VietnameseTTS.speak(speechText, {
+        alreadyVietnameseSpeech: true,
+        gender: state.voiceGender,
+        rate: state.speed,
+        onStart: () => {
+          if (state.activeSpeechToken !== myToken) return;
+          state.isSpeaking = true;
+          state.missingVoiceMessage = '';
+          updateVoiceToastUI();
+          updateTeacherAvatarSpeakingUI();
+        },
+        onMissingVoice: (info) => {
+          if (state.activeSpeechToken !== myToken) return;
+          state.missingVoiceMessage = (info && info.message) || 'Thiết bị chưa cài giọng Tiếng Việt offline.';
+          updateVoiceToastUI();
+        },
+        onEnd: finishOnce
+      });
+      return;
+    }
+
+    // Fallback an toàn nếu module VietnameseTTS chưa được nạp: chỉ dùng giọng vi-VN nghiêm ngặt, KHÔNG đọc tiếng Anh
+    const canWebSpeech = typeof root.speechSynthesis !== 'undefined' && typeof SpeechSynthesisUtterance !== 'undefined';
+    const vnVoice = canWebSpeech ? findPreferredVietnameseVoice() : null;
+    if (!vnVoice) {
+      state.isSpeaking = false;
+      state.missingVoiceMessage = 'Thiết bị chưa có giọng đọc Tiếng Việt offline. Hãy kiểm tra mạng hoặc bấm Tải lại âm thanh.';
+      updateVoiceToastUI();
+      updateTeacherAvatarSpeakingUI();
+      scheduleSilentFallback(0.65);
       return;
     }
 
     state.isSpeaking = true;
+    state.missingVoiceMessage = '';
+    updateVoiceToastUI();
     updateTeacherAvatarSpeakingUI();
 
     try {
-      const utter = new SpeechSynthesisUtterance(cleanText);
-      utter.lang = 'vi-VN';
+      const utter = new SpeechSynthesisUtterance(speechText);
+      utter.lang = vnVoice.lang || 'vi-VN';
+      utter.voice = vnVoice;
       utter.rate = state.speed || 1.0;
-      utter.pitch = 1.0;
-      const vnVoice = findPreferredVietnameseVoice();
-      if (vnVoice) utter.voice = vnVoice;
+      utter.pitch = state.voiceGender === 'male' ? 0.96 : 1.04;
 
       state.currentUtterance = utter;
 
@@ -447,7 +546,6 @@
       utter.onend = finishOnce;
       utter.onerror = finishOnce;
 
-      // Safety watchdog phòng trường hợp Web Speech API trên một số OS không phát sự kiện onend
       const watchdog = setTimeout(() => {
         if (!finished && state.activeSpeechToken === myToken) {
           finishOnce();
@@ -459,12 +557,7 @@
     } catch (e) {
       state.isSpeaking = false;
       updateTeacherAvatarSpeakingUI();
-      if (onDone) {
-        const tid = setTimeout(() => {
-          if (state.activeSpeechToken === myToken) onDone();
-        }, totalEstMs);
-        state.speechTimers.push(tid);
-      }
+      scheduleSilentFallback(0.65);
     }
   }
 
@@ -565,7 +658,7 @@
                       <span class="chalk-wave-bar"></span>
                       <span class="chalk-wave-bar"></span>
                       <span class="chalk-wave-bar"></span>
-                      <span class="ml-1">Thầy đang giảng...</span>
+                      <span id="cb-voice-indicator-text" class="ml-1">Thầy đang giảng...</span>
                     </div>
                     <div id="cb-teacher-avatar-wrap" class="w-24 h-24 sm:w-28 sm:h-28 shrink-0 flex items-end justify-center select-none">
                       <img id="cb-teacher-avatar-img" src="" alt="Thầy Thuấn - Giáo viên Toán" class="w-full h-full object-contain drop-shadow-[0_6px_12px_rgba(0,0,0,0.45)]" />
@@ -574,6 +667,20 @@
                 </div>
               </div>
 
+            </div>
+
+            <!-- Subtle Missing Vietnamese Voice Toast (never falls back to English) -->
+            <div id="cb-voice-toast" class="hidden absolute bottom-3 left-3 right-3 sm:left-4 sm:right-auto sm:max-w-md z-20 px-3 py-2 rounded-xl bg-amber-950/95 border border-amber-400/75 text-amber-100 shadow-xl items-center justify-between gap-2.5 text-xs backdrop-blur-sm">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="text-amber-400 shrink-0"><i class="fa-solid fa-triangle-exclamation"></i></span>
+                <span id="cb-voice-toast-msg" class="leading-snug">Thiết bị chưa có giọng Tiếng Việt offline.</span>
+              </div>
+              <div class="flex items-center gap-1 shrink-0">
+                <button type="button" onclick="window.cbRetryAudio()" class="px-2 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black cursor-pointer transition whitespace-nowrap">
+                  ↻ Tải lại âm thanh
+                </button>
+                <button type="button" onclick="window.cbDismissVoiceToast()" class="px-1.5 py-1 rounded-lg text-amber-300 hover:bg-amber-900/70 cursor-pointer" title="Đóng thông báo">✕</button>
+              </div>
             </div>
 
             <!-- Thanh đỡ phấn gỗ dưới đáy bảng -->
@@ -600,6 +707,12 @@
               <button type="button" data-speed="0.75" onclick="window.cbSetSpeed(0.75)" class="cb-speed-btn px-2 py-1 rounded-md font-bold cursor-pointer transition">0.75x</button>
               <button type="button" data-speed="1" onclick="window.cbSetSpeed(1)" class="cb-speed-btn px-2 py-1 rounded-md font-bold cursor-pointer transition">1x</button>
               <button type="button" data-speed="1.25" onclick="window.cbSetSpeed(1.25)" class="cb-speed-btn px-2 py-1 rounded-md font-bold cursor-pointer transition">1.25x</button>
+            </div>
+
+            <!-- Voice selector: Thay (Nam - Mac dinh) / Co (Nu) -->
+            <div id="cb-voice-group" class="flex items-center gap-0.5 bg-slate-900 border border-slate-700 rounded-lg p-0.5 ml-1" title="Chọn giọng giảng Tiếng Việt">
+              <button type="button" data-voice="male" onclick="window.cbSetVoiceGender('male')" class="cb-voice-btn px-2 py-1 rounded-md font-bold cursor-pointer transition whitespace-nowrap" title="Giọng Thầy Giáo (Nam - Chuẩn sư phạm)">👨‍🏫 Thầy (Nam)</button>
+              <button type="button" data-voice="female" onclick="window.cbSetVoiceGender('female')" class="cb-voice-btn px-2 py-1 rounded-md font-bold cursor-pointer transition whitespace-nowrap" title="Giọng Cô Giáo (Nữ - Truyền cảm)">👩‍🏫 Cô (Nữ)</button>
             </div>
 
             <!-- Mute / Unmute -->
@@ -636,6 +749,10 @@
     if (ind) {
       ind.classList.toggle('hidden', !state.isSpeaking);
       ind.classList.toggle('flex', state.isSpeaking);
+      const indText = doc.getElementById('cb-voice-indicator-text');
+      if (indText) {
+        indText.textContent = state.voiceGender === 'female' ? 'Cô đang giảng...' : 'Thầy đang giảng...';
+      }
     }
   }
 
@@ -663,6 +780,14 @@
       btn.className = active
         ? 'cb-speed-btn px-2 py-1 rounded-md font-black cursor-pointer transition bg-amber-400 text-slate-950'
         : 'cb-speed-btn px-2 py-1 rounded-md font-bold cursor-pointer transition text-slate-300 hover:bg-slate-800';
+    });
+
+    doc.querySelectorAll('.cb-voice-btn').forEach((btn) => {
+      const v = btn.getAttribute('data-voice');
+      const active = v === state.voiceGender;
+      btn.className = active
+        ? 'cb-voice-btn px-2 py-1 rounded-md font-black cursor-pointer transition whitespace-nowrap bg-emerald-500 text-slate-950'
+        : 'cb-voice-btn px-2 py-1 rounded-md font-bold cursor-pointer transition whitespace-nowrap text-slate-300 hover:bg-slate-800';
     });
 
     const sec = getCurrentSection();
@@ -1369,7 +1494,14 @@
     state.lessonKey = resolved.lesson.lessonKey;
     state.sectionIndex = resolved.secIdx;
     state.quizResults = [];
+    state.missingVoiceMessage = '';
+    if (root.VietnameseTTS && typeof root.VietnameseTTS.getState === 'function') {
+      state.voiceGender = root.VietnameseTTS.getState().gender || 'male';
+      root.VietnameseTTS.setMuted(state.isMuted);
+      root.VietnameseTTS.setRate(state.speed);
+    }
     state.isOpen = true;
+    updateVoiceToastUI();
 
     modal.classList.remove('hidden');
     modal.classList.add('flex');
@@ -1475,13 +1607,72 @@
   };
   root.cbSetSpeed = function (spd) {
     state.speed = parseFloat(spd) || 1.0;
+    if (root.VietnameseTTS && typeof root.VietnameseTTS.setRate === 'function') {
+      root.VietnameseTTS.setRate(state.speed);
+    }
     updateControlsUI();
     if (state.stage === 'LECTURE' && state.isPlaying) {
       startLectureStep(state.stepIndex, true);
     }
   };
+  root.cbSetVoiceGender = function (gender) {
+    const nextGender = gender === 'female' ? 'female' : 'male';
+    state.voiceGender = nextGender;
+    state.missingVoiceMessage = '';
+    if (root.VietnameseTTS && typeof root.VietnameseTTS.setGender === 'function') {
+      root.VietnameseTTS.setGender(nextGender);
+    }
+    stopVoiceSpeech();
+    updateVoiceToastUI();
+    updateControlsUI();
+    updateTeacherAvatarSpeakingUI();
+
+    if (state.isMuted || !state.isOpen) return;
+    const sec = getCurrentSection();
+    if (state.stage === 'LECTURE' && state.isPlaying) {
+      startLectureStep(state.stepIndex, true);
+    } else if (state.stage === 'ASK_PAUSE') {
+      enterAskPauseStage(true);
+    } else if (state.stage === 'QUIZ' && sec) {
+      const q = sec.quizQuestions[state.quizIndex];
+      if (q && q.voiceQuestion) speakTextWithSync(q.voiceQuestion, { autoAdvanceOnMute: false });
+    }
+  };
+  root.cbRetryAudio = function () {
+    state.missingVoiceMessage = '';
+    updateVoiceToastUI();
+    if (root.VietnameseTTS && typeof root.VietnameseTTS.resetProviderHints === 'function') {
+      root.VietnameseTTS.resetProviderHints();
+    }
+    if (!state.isOpen) return;
+    if (state.isMuted) {
+      state.isMuted = false;
+      if (root.VietnameseTTS && typeof root.VietnameseTTS.setMuted === 'function') {
+        root.VietnameseTTS.setMuted(false);
+      }
+      updateControlsUI();
+    }
+    const sec = getCurrentSection();
+    if (state.stage === 'LECTURE') {
+      startLectureStep(state.stepIndex, true);
+    } else if (state.stage === 'ASK_PAUSE') {
+      enterAskPauseStage(true);
+    } else if (state.stage === 'QUIZ' && sec) {
+      const q = sec.quizQuestions[state.quizIndex];
+      if (q && q.voiceQuestion) speakTextWithSync(q.voiceQuestion, { autoAdvanceOnMute: false });
+    } else if (root.VietnameseTTS && typeof root.VietnameseTTS.retryLast === 'function') {
+      root.VietnameseTTS.retryLast();
+    }
+  };
+  root.cbDismissVoiceToast = function () {
+    state.missingVoiceMessage = '';
+    updateVoiceToastUI();
+  };
   root.cbToggleMute = function () {
     state.isMuted = !state.isMuted;
+    if (root.VietnameseTTS && typeof root.VietnameseTTS.setMuted === 'function') {
+      root.VietnameseTTS.setMuted(state.isMuted);
+    }
     if (state.isMuted) {
       stopVoiceSpeech();
     } else if (state.stage === 'LECTURE' && state.isPlaying) {
