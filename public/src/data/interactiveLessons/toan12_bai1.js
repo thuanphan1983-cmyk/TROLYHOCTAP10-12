@@ -50,11 +50,12 @@
         sectionTitle: 'Mục 1: Tính đơn điệu của hàm số',
         shortTitle: 'Tính đơn điệu của hàm số',
         stickyNote: {
-          title: '📌 Ghi nhớ cốt lõi (Mục 1)',
+          title: '📌 Kiến thức ghi nhớ trọng tâm Mục 1: Tính đơn điệu của hàm số',
           lines: [
-            "• $f'(x) \\ge 0$ trên $K$ ($=0$ tại hữu hạn điểm) $\\implies f$ <b>đồng biến</b> $\\nearrow$ trên $K$.",
-            "• $f'(x) \\le 0$ trên $K$ ($=0$ tại hữu hạn điểm) $\\implies f$ <b>nghịch biến</b> $\\searrow$ trên $K$.",
-            "• <b>Kết luận khoảng:</b> Dùng chữ <b>\"và\"</b> hoặc <b>\";\"</b> — <span style='color:#fda4af; font-weight:700;'>CẤM dùng dấu hợp $\\cup$</span>!"
+            '<div class="space-y-1"><span class="chalk-yellow">1. Định nghĩa &amp; Hình ảnh đồ thị:</span> Trên khoảng $K$, hàm số <b>đồng biến</b> thì đồ thị <span style="color:#86efac; font-weight:700;">đi lên $\\nearrow$</span> từ trái sang phải ($x_1 < x_2 \\Rightarrow f(x_1) < f(x_2)$); hàm số <b>nghịch biến</b> thì đồ thị <span style="color:#fda4af; font-weight:700;">đi xuống $\\searrow$</span> từ trái sang phải ($x_1 < x_2 \\Rightarrow f(x_1) > f(x_2)$).</div>',
+            '<div class="space-y-0.5"><span class="chalk-yellow">2. Điều kiện đủ theo đạo hàm:</span> Giả sử hàm số $y = f(x)$ có đạo hàm trên khoảng $K$:<br/>• Nếu $f\'(x) > 0, \\; \\forall x \\in K$ thì hàm số <b>đồng biến</b> trên $K$.<br/>• Nếu $f\'(x) < 0, \\; \\forall x \\in K$ thì hàm số <b>nghịch biến</b> trên $K$.</div>',
+            '<div class="space-y-0.5"><span class="chalk-yellow">3. Trường hợp mở rộng ($f\'(x) \\ge 0$ hoặc $f\'(x) \\le 0$):</span> Nếu $f\'(x) \\ge 0$ (hoặc $f\'(x) \\le 0$) với mọi $x \\in K$ và $f\'(x) = 0$ chỉ tại <b>một số hữu hạn điểm</b> thì hàm số vẫn đồng biến (hoặc nghịch biến) trên $K$. <i>(Ví dụ: $y = x^3$ có $y\' = 3x^2 \\ge 0$ nên đồng biến trên toàn bộ $\\mathbb{R}$).</i></div>',
+            '<div class="space-y-0.5"><span class="chalk-yellow">4. Quy trình 4 bước xét tính đơn điệu &amp; Lỗi sai cần tránh:</span><br/>• <i>Bước 1:</i> Tìm tập xác định $D$ (đặc biệt lưu ý điều kiện mẫu khác $0$ với hàm phân thức).<br/>• <i>Bước 2:</i> Tính đạo hàm $y\'$, tìm các điểm tại đó $y\' = 0$ hoặc $y\'$ không xác định.<br/>• <i>Bước 3:</i> Lập bảng biến thiên (xét dấu $y\'$ và chiều biến thiên của $y$).<br/>• <i>Bước 4:</i> Kết luận các khoảng đồng biến, nghịch biến. <span style="color:#fda4af; font-weight:700;">Lưu ý sống còn:</span> Phải kết luận tách rời từng khoảng bằng chữ <b>"và"</b> hoặc dấu <b>";"</b>, tuyệt đối <b>không dùng ký hiệu hợp ($\\cup$)</b> giữa các khoảng đơn điệu.</div>'
           ]
         },
         lectureSteps: [

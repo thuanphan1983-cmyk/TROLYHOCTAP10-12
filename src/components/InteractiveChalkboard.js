@@ -66,32 +66,140 @@
         to { opacity: 1; transform: translateY(0); }
       }
       @keyframes chalkTeacherSpeak {
-        0%, 100% { transform: translateY(0) scale(1); }
-        50% { transform: translateY(-3px) scale(1.015); }
+        0%, 100% { transform: scaleY(1); }
+        50% { transform: scaleY(1.005); }
       }
       @keyframes chalkWaveBar {
         0%, 100% { height: 5px; }
         50% { height: 15px; }
       }
-      .chalk-teacher-real-img {
-        height: 140px;
-        width: auto;
+      /* Bo cuc bang xanh 2 cot doc lap: Vung noi dung trai + Vung buc giang giao vien ben phai */
+      .chalk-stage-split {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow: hidden;
+      }
+      .chalk-left-board {
+        width: 100%;
+        flex: 1 1 auto;
+        min-width: 0;
+        min-height: 0;
+        overflow-y: auto;
+        overflow-x: hidden;
+        padding: 14px 14px 232px 14px;
+        box-sizing: border-box;
+        word-wrap: break-word;
+      }
+      .chalk-left-board .katex-display,
+      .chalk-left-board .chalk-bbt-wrap {
         max-width: 100%;
+        overflow-x: auto;
+        overflow-y: hidden;
+      }
+      .chalk-right-podium {
+        position: absolute;
+        bottom: 0;
+        right: 0;
+        width: 100%;
+        height: 230px;
+        pointer-events: none;
+        user-select: none;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        justify-content: flex-end;
+        overflow: hidden;
+        z-index: 5;
+      }
+      .chalk-teacher-real-img {
+        position: absolute;
+        bottom: 0;
+        right: 8px;
+        height: 215px;
+        max-height: 230px;
+        width: auto;
+        max-width: calc(100% - 16px);
         object-fit: contain;
         object-position: bottom right;
         pointer-events: none;
         user-select: none;
-        filter: drop-shadow(0 8px 16px rgba(0, 0, 0, 0.48));
+        filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.48));
         transform-origin: bottom center;
       }
-      @media (min-width: 640px) {
+      /* Man hinh ngang / tablet: Trai 70% - Phai 30% */
+      @media (min-width: 640px) and (max-width: 1023px), (orientation: landscape) and (max-width: 1023px) {
+        .chalk-stage-split {
+          flex-direction: row;
+          align-items: stretch;
+        }
+        .chalk-left-board {
+          width: 70%;
+          flex: 0 0 70%;
+          max-width: 70%;
+          height: 100%;
+          padding: 16px 18px;
+        }
+        .chalk-right-podium {
+          position: relative;
+          bottom: auto;
+          right: auto;
+          width: 30%;
+          flex: 0 0 30%;
+          max-width: 30%;
+          height: auto;
+          align-self: stretch;
+        }
         .chalk-teacher-real-img {
-          height: 190px;
+          height: 83%;
+          min-height: 220px;
+          max-height: 400px;
         }
       }
+      /* May tinh: Trai 74% - Phai 26%, chieu cao thay 80% - 85% (~360px - 420px) */
       @media (min-width: 1024px) {
+        .chalk-stage-split {
+          flex-direction: row;
+          align-items: stretch;
+        }
+        .chalk-left-board {
+          width: 74%;
+          flex: 0 0 74%;
+          max-width: 74%;
+          height: 100%;
+          padding: 20px 24px;
+        }
+        .chalk-right-podium {
+          position: relative;
+          bottom: auto;
+          right: auto;
+          width: 26%;
+          flex: 0 0 26%;
+          max-width: 26%;
+          height: auto;
+          align-self: stretch;
+        }
         .chalk-teacher-real-img {
-          height: 230px;
+          height: 84%;
+          min-height: min(360px, 82%);
+          max-height: 420px;
+        }
+      }
+      /* Toan man hinh (isFullscreen === true): hinh anh thay cao 85% - 90% (60vh - 72vh) */
+      #cb-player-shell.cb-is-fullscreen .chalk-teacher-real-img,
+      #cb-player-shell:fullscreen .chalk-teacher-real-img {
+        height: 88%;
+        min-height: 60vh;
+        max-height: 72vh;
+      }
+      @media (max-width: 639px) and (orientation: portrait) {
+        #cb-player-shell.cb-is-fullscreen .chalk-teacher-real-img,
+        #cb-player-shell:fullscreen .chalk-teacher-real-img {
+          height: 220px;
+          min-height: 200px;
+          max-height: 230px;
         }
       }
       #modal-chalkboard-lecture {
@@ -282,6 +390,7 @@
 
   const state = {
     isOpen: false,
+    isFullscreen: false,
     lessonKey: 'toan12_bai1',
     lesson: null,
     sectionIndex: 0,
@@ -676,34 +785,20 @@
         <div id="cb-roadmap-bar" class="px-3 py-1.5 bg-slate-950/90 border-b border-slate-800 flex items-center gap-1.5 overflow-x-auto chalk-no-scrollbar shrink-0 text-xs"></div>
 
         <!-- 3. CHALKBOARD STAGE (#1a3c2f) -->
-        <div class="flex-1 overflow-y-auto p-2 sm:p-3 bg-slate-950 flex flex-col">
-          <div class="chalkboard-surface flex-1 rounded-xl flex flex-col justify-between overflow-hidden min-h-[420px]">
+        <div class="flex-1 min-h-0 overflow-hidden p-2 sm:p-3 bg-slate-950 flex flex-col">
+          <div class="chalkboard-surface flex-1 min-h-0 rounded-xl flex flex-col justify-between overflow-hidden">
 
-            <!-- Nội dung chính bảng xanh: Trái (Bài giảng / Hỏi đáp / Quiz) + Phải (Ghi chú hồng cố định + Avatar giáo viên góc dưới phải) -->
-            <div class="flex-1 grid grid-cols-1 lg:grid-cols-[1fr_290px] gap-3 p-3 sm:p-5 overflow-y-auto">
+            <!-- Bố cục 2 cột: Trái 74% (70% màn hình ngang) Nội dung bài giảng + Phải 26% (30% màn hình ngang) Bục giảng Giáo viên -->
+            <div class="chalk-stage-split">
 
-              <!-- CỘT TRÁI: VÙNG VIẾT PHẤN VÀNG / TRẮNG -->
-              <div id="cb-main-board" class="flex flex-col justify-between min-w-0 space-y-3"></div>
+              <!-- CỘT TRÁI: VÙNG VIẾT PHẤN VÀNG / TRẮNG (KHÔNG BAO GIỜ TRÀN SANG VÙNG GIÁO VIÊN) -->
+              <div id="cb-main-board" class="chalk-left-board flex flex-col justify-start space-y-3"></div>
 
-              <!-- CỘT PHẢI: HỘP GHI CHÚ PHẤN HỒNG GÓC TRÊN PHẢI + HÌNH ẢNH THẬT GIÁO VIÊN GÓC DƯỚI PHẢI -->
-              <div class="flex flex-col justify-between gap-3 shrink-0 pointer-events-none select-none">
-                <!-- Sticky Pink Chalk Note -->
-                <div id="cb-pink-sticky-box" class="chalk-pink-note p-3 text-sm sm:text-[15.5px] leading-relaxed pointer-events-auto select-text"></div>
-
-                <!-- Teacher Real Photo + Lip Sync + Speech Wave -->
-                <div class="mt-auto flex flex-col items-end justify-end gap-1.5 pt-2 pointer-events-none select-none">
-                  <div id="cb-teacher-speech-bubble" class="hidden max-w-full bg-amber-50 text-slate-900 border-2 border-amber-400 rounded-2xl rounded-br-xs px-3 py-2 text-xs sm:text-[14px] font-bold shadow-lg leading-snug pointer-events-auto"></div>
-                  <div class="flex items-end justify-end gap-2 w-full">
-                    <div id="cb-voice-indicator" class="hidden items-end gap-1 px-2.5 py-1 rounded-full bg-slate-950/75 border border-emerald-500/60 text-emerald-300 text-[11px] font-semibold mb-2">
-                      <span class="chalk-wave-bar"></span>
-                      <span class="chalk-wave-bar"></span>
-                      <span class="chalk-wave-bar"></span>
-                      <span id="cb-voice-indicator-text" class="ml-1">Thầy đang giảng...</span>
-                    </div>
-                    <div id="cb-teacher-avatar-wrap" class="shrink-0 flex items-end justify-end pointer-events-none select-none">
-                      <img id="cb-teacher-avatar-img" src="${TEACHER_IDLE_SRC}" alt="Thầy Thuấn - Giáo viên Toán" class="chalk-teacher-real-img" />
-                    </div>
-                  </div>
+              <!-- CỘT PHẢI: BỤC GIẢNG ĐẶT HÌNH ẢNH GIÁO VIÊN TỶ LỆ THỰC TẾ SÁT MÉP DƯỚI -->
+              <div id="cb-teacher-podium" class="chalk-right-podium">
+                <div id="cb-teacher-speech-bubble" class="hidden m-2 sm:m-3 max-w-full bg-amber-50 text-slate-900 border-2 border-amber-400 rounded-2xl rounded-br-xs px-3 py-2 text-xs sm:text-[14px] font-bold shadow-lg leading-snug pointer-events-auto relative z-10"></div>
+                <div id="cb-teacher-avatar-wrap" class="w-full h-full relative pointer-events-none select-none">
+                  <img id="cb-teacher-avatar-img" src="${TEACHER_IDLE_SRC}" alt="Thầy Thuấn - Giáo viên Toán" class="chalk-teacher-real-img" />
                 </div>
               </div>
 
@@ -775,7 +870,6 @@
   function updateTeacherAvatarSpeakingUI() {
     if (!doc) return;
     const img = doc.getElementById('cb-teacher-avatar-img');
-    const ind = doc.getElementById('cb-voice-indicator');
     if (img) {
       if (!img.__errBound) {
         img.__errBound = true;
@@ -807,14 +901,6 @@
         if (img.getAttribute('src') !== TEACHER_IDLE_SRC) {
           img.src = TEACHER_IDLE_SRC;
         }
-      }
-    }
-    if (ind) {
-      ind.classList.toggle('hidden', !state.isSpeaking);
-      ind.classList.toggle('flex', state.isSpeaking);
-      const indText = doc.getElementById('cb-voice-indicator-text');
-      if (indText) {
-        indText.textContent = state.voiceGender === 'female' ? 'Cô đang giảng...' : 'Thầy đang giảng...';
       }
     }
   }
@@ -861,10 +947,10 @@
     const statusEl = doc.getElementById('cb-footer-status');
     if (statusEl && sec) {
       const stageLabels = {
-        LECTURE: `Đang giảng: ${sec.lectureSteps[state.stepIndex]?.navLabel || 'Lý thuyết'} (${state.stepIndex + 1}/${sec.lectureSteps.length})`,
+        LECTURE: `Mục ${sec.sectionNumber} • ${sec.lectureSteps[state.stepIndex]?.navLabel || 'Lý thuyết'} (${state.stepIndex + 1}/${sec.lectureSteps.length})`,
         ASK_PAUSE: 'Điểm dừng Hỏi đáp 1-1',
         QUIZ: `Luyện tập Trắc nghiệm: Câu ${state.quizIndex + 1}/${sec.quizQuestions.length}`,
-        SECTION_COMPLETE: `Hoàn thành Mục ${sec.sectionNumber}`
+        SECTION_COMPLETE: `Tổng kết Mục ${sec.sectionNumber}`
       };
       statusEl.innerHTML = `<span class="px-2.5 py-1 rounded-full bg-emerald-950 border border-emerald-700/70 text-emerald-300">${stageLabels[state.stage] || ''}</span>`;
     }
@@ -897,20 +983,6 @@
       const quizActive = state.stage === 'QUIZ';
       pills.push(`<button type="button" onclick="window.cbJumpToQuiz(0)" class="px-2.5 py-1 rounded-lg whitespace-nowrap font-bold cursor-pointer transition border ${quizActive ? 'bg-emerald-500 text-white border-emerald-300' : 'bg-slate-900 text-emerald-300 border-slate-800 hover:bg-slate-800'}">📝 Trắc nghiệm (${sec.quizQuestions.length} câu)</button>`);
       roadEl.innerHTML = pills.join('<span class="text-slate-600">›</span>');
-    }
-
-    // Pink Sticky Note (Góc trên bên phải bảng xanh)
-    const stickyEl = doc.getElementById('cb-pink-sticky-box');
-    if (stickyEl && sec && sec.stickyNote) {
-      stickyEl.innerHTML = `
-        <div class="chalk-pink-title font-black text-base pb-1.5 mb-2 flex items-center gap-1.5">
-          <span>${sec.stickyNote.title}</span>
-        </div>
-        <div class="space-y-1.5 text-slate-100 text-[15px] leading-snug">
-          ${sec.stickyNote.lines.map((ln) => `<div>${ln}</div>`).join('')}
-        </div>
-      `;
-      renderMathInContainer(stickyEl);
     }
   }
 
@@ -1138,16 +1210,28 @@
       const solvedCount = state.quizResults.filter((r) => r && r.passed).length;
       const hasNextSection = state.sectionIndex + 1 < state.lesson.sections.length;
       const nextSec = hasNextSection ? state.lesson.sections[state.sectionIndex + 1] : null;
+      const summaryNoteHtml = (sec.stickyNote && Array.isArray(sec.stickyNote.lines) && sec.stickyNote.lines.length)
+        ? `
+          <div id="cb-section-summary-note" class="chalk-pink-note p-4 sm:p-5 space-y-2.5 text-sm sm:text-[15.5px] leading-relaxed">
+            <div class="chalk-pink-title font-black text-base sm:text-lg pb-1.5 mb-1 flex items-center gap-2">
+              <span>${sec.stickyNote.title}</span>
+            </div>
+            <div class="space-y-2 text-slate-100">
+              ${sec.stickyNote.lines.map((ln) => `<div>${ln}</div>`).join('')}
+            </div>
+          </div>
+        `
+        : '';
 
       board.innerHTML = `
-        <div class="space-y-4 my-auto">
+        <div class="space-y-4 pb-2">
           <span class="inline-block px-3 py-0.5 rounded-full text-xs font-bold bg-amber-400/20 text-amber-300 border border-amber-400/50">
             GIAI ĐOẠN 4 • TỔNG KẾT MỤC ${sec.sectionNumber}
           </span>
 
-          <div class="p-5 rounded-2xl border-2 border-amber-300 bg-amber-400/10 space-y-3">
-            <h4 class="chalk-yellow text-2xl sm:text-3xl">🎉 Chúc mừng em đã hoàn thành ${sec.sectionTitle}!</h4>
-            <div class="flex flex-wrap gap-3 text-base sm:text-lg">
+          <div class="p-4 sm:p-5 rounded-2xl border-2 border-amber-300 bg-amber-400/10 space-y-3">
+            <h4 class="chalk-yellow text-xl sm:text-2xl">🎉 Chúc mừng em đã hoàn thành ${sec.sectionTitle}!</h4>
+            <div class="flex flex-wrap gap-2.5 text-sm sm:text-base">
               <span class="px-3 py-1 rounded-xl bg-emerald-950 border border-emerald-500 text-emerald-300 font-bold">
                 ✅ Đạt trắc nghiệm: ${solvedCount}/${totalQ} câu
               </span>
@@ -1156,20 +1240,20 @@
               </span>
             </div>
             ${hasNextSection ? `
-              <p class="text-lg text-[#f8fafc] pt-1">
+              <p class="text-base sm:text-lg text-[#f8fafc] pt-1">
                 Thầy trò mình cùng tiếp tục sang <span class="chalk-yellow">${nextSec.sectionTitle}</span> nhé!
               </p>
-              <div class="flex flex-wrap items-center gap-3 pt-2">
+              <div class="flex flex-wrap items-center gap-3 pt-1">
                 <button type="button" onclick="window.cbGoToNextSection()" class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-400 hover:from-amber-300 hover:to-yellow-300 text-slate-950 font-black text-base shadow-lg cursor-pointer transition active:scale-95">
                   Tiếp tục sang Mục ${nextSec.sectionNumber} ▶ ${state.countdownSeconds > 0 ? `(${state.countdownSeconds}s)` : ''}
                 </button>
                 ${state.countdownTimerId ? `<button type="button" onclick="window.cbCancelAutoAdvance()" class="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-300 text-xs font-bold border border-slate-700 cursor-pointer">Giữ lại xem thêm</button>` : ''}
               </div>
             ` : `
-              <p class="text-lg text-emerald-200 pt-1">
+              <p class="text-base sm:text-lg text-emerald-200 pt-1">
                 Em đã chinh phục trọn vẹn cả 2 mục của <b>${state.lesson.lessonTitle}</b>! Các bài tập thực hành đã được mở khóa sẵn sàng.
               </p>
-              <div class="flex flex-wrap items-center gap-2.5 pt-2">
+              <div class="flex flex-wrap items-center gap-2.5 pt-1">
                 <button type="button" onclick="window.cbGoToPhieu24()" class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-white font-black text-base shadow-lg cursor-pointer transition">
                   Làm Phiếu 24 ý Đúng/Sai ngay →
                 </button>
@@ -1179,6 +1263,8 @@
               </div>
             `}
           </div>
+
+          ${summaryNoteHtml}
         </div>
       `;
       renderMathInContainer(board);
@@ -1609,6 +1695,9 @@
     if (doc.fullscreenElement && doc.exitFullscreen) {
       try { doc.exitFullscreen(); } catch (e) {}
     }
+    state.isFullscreen = false;
+    const shellEl = doc.getElementById('cb-player-shell');
+    if (shellEl) shellEl.classList.remove('cb-is-fullscreen');
 
     const modal = doc.getElementById('modal-chalkboard-lecture');
     if (modal) {
@@ -1809,7 +1898,9 @@
       const icon = doc.getElementById('cb-fs-icon');
       const text = doc.getElementById('cb-fs-text');
       const isFull = Boolean(doc.fullscreenElement && shell && doc.fullscreenElement === shell);
+      state.isFullscreen = isFull;
       if (shell) {
+        shell.classList.toggle('cb-is-fullscreen', isFull);
         shell.classList.toggle('max-w-6xl', !isFull);
         shell.classList.toggle('h-[96vh]', !isFull);
         shell.classList.toggle('sm:h-[94vh]', !isFull);
