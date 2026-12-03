@@ -273,6 +273,9 @@
       .chalk-tw-cell-hidden {
         opacity: 0 !important;
       }
+      .chalk-tw-dbar-hidden {
+        background-image: none !important;
+      }
       .chalk-tw-shown {
         animation: chalkWordFadeIn 0.12s ease-out both;
       }
@@ -307,7 +310,13 @@
         border-right: none !important;
       }
       .chalk-bbt-row {
+        border-bottom: none;
+      }
+      .chalk-bbt-row td {
         border-bottom: 1.5px solid rgba(226, 232, 240, 0.55);
+      }
+      .chalk-bbt-row td.chalk-bbt-dbar-span {
+        border-bottom: none !important;
       }
       .chalk-bbt-row-last {
         border-bottom: none;
@@ -364,6 +373,38 @@
         height: 36px;
         display: block;
       }
+      .chalk-bbt-table td.chalk-bbt-dbar-side {
+        width: 34px;
+        min-width: 30px;
+        padding: 0 !important;
+      }
+      .chalk-bbt-table td.chalk-bbt-dbar-span,
+      .chalk-bbt-dbar-span {
+        width: 12px;
+        min-width: 12px;
+        padding: 0 !important;
+        vertical-align: stretch;
+        background-image:
+          linear-gradient(#f8fafc, #f8fafc),
+          linear-gradient(#f8fafc, #f8fafc);
+        background-size: 1.8px 100%, 1.8px 100%;
+        background-position: calc(50% - 2.8px) 0, calc(50% + 2.8px) 0;
+        background-repeat: no-repeat;
+      }
+      .chalk-bbt-table td.chalk-dbar-val-l,
+      .chalk-dbar-left {
+        width: 34px;
+        min-width: 30px;
+        text-align: right !important;
+        padding-right: 5px !important;
+      }
+      .chalk-bbt-table td.chalk-dbar-val-r,
+      .chalk-dbar-right {
+        width: 34px;
+        min-width: 30px;
+        text-align: left !important;
+        padding-left: 5px !important;
+      }
       .chalk-bbt-dbar-cell {
         position: relative;
         text-align: center;
@@ -377,13 +418,17 @@
         border-left: 1.5px solid #f8fafc;
         border-right: 1.5px solid #f8fafc;
       }
-      .chalk-dbar-left {
-        border-right: 1.5px solid rgba(248, 250, 252, 0.85) !important;
-        padding-right: 5px !important;
-      }
-      .chalk-dbar-right {
-        border-left: 1.5px solid rgba(248, 250, 252, 0.85) !important;
-        padding-left: 5px !important;
+      @media (max-width: 639px) {
+        .chalk-arrow-svg {
+          min-width: 36px;
+          height: 32px;
+        }
+        .chalk-bbt-table td.chalk-bbt-dbar-side,
+        .chalk-bbt-table td.chalk-dbar-val-l,
+        .chalk-bbt-table td.chalk-dbar-val-r {
+          width: 28px;
+          min-width: 26px;
+        }
       }
       .chalk-no-scrollbar::-webkit-scrollbar { display: none; }
       .chalk-no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
@@ -479,12 +524,12 @@
   function revealFullElement(el) {
     if (!el) return;
     if (el.classList && typeof el.classList.remove === 'function') {
-      el.classList.remove('chalk-tw-line-pending', 'chalk-tw-hidden', 'chalk-tw-cell-hidden');
+      el.classList.remove('chalk-tw-line-pending', 'chalk-tw-hidden', 'chalk-tw-cell-hidden', 'chalk-tw-dbar-hidden');
     }
     if (typeof el.querySelectorAll === 'function') {
       try {
-        el.querySelectorAll('.chalk-tw-hidden, .chalk-tw-cell-hidden, .chalk-tw-line-pending').forEach((node) => {
-          node.classList.remove('chalk-tw-hidden', 'chalk-tw-cell-hidden', 'chalk-tw-line-pending');
+        el.querySelectorAll('.chalk-tw-hidden, .chalk-tw-cell-hidden, .chalk-tw-dbar-hidden, .chalk-tw-line-pending').forEach((node) => {
+          node.classList.remove('chalk-tw-hidden', 'chalk-tw-cell-hidden', 'chalk-tw-dbar-hidden', 'chalk-tw-line-pending');
         });
         el.querySelectorAll('.chalk-tw-caret').forEach((caret) => {
           if (caret.parentNode) caret.parentNode.removeChild(caret);
@@ -629,6 +674,11 @@
     function tokenizeTable(tableEl) {
       const cells = typeof tableEl.querySelectorAll === 'function' ? tableEl.querySelectorAll('td, th') : [];
       cells.forEach((cell) => {
+        if (cell.classList && cell.classList.contains('chalk-bbt-dbar-span')) {
+          cell.classList.add('chalk-tw-unit-dbar', 'chalk-tw-dbar-hidden');
+          units.push({ el: cell, hiddenClass: 'chalk-tw-dbar-hidden', isTableCell: true, weight: 10, endFrac: 1 });
+          return;
+        }
         const hasVisibleContent = Boolean(
           (cell.textContent && cell.textContent.trim().length > 0) ||
           (typeof cell.querySelector === 'function' && cell.querySelector('svg, .katex, .chalk-double-bar'))
@@ -1144,8 +1194,104 @@
     return state.lesson.sections[state.sectionIndex] || state.lesson.sections[0];
   }
 
+  /**
+   * Chuẩn hóa đồng bộ mọi bảng biến thiên có điểm gián đoạn / vạch đôi (||):
+   * nối liền vạch đôi thẳng đứng từ dòng y' xuyên suốt xuống hết dòng y.
+   */
+  function normalizeChalkboardBBTs(el) {
+    if (!el || !doc || typeof el.querySelectorAll !== 'function' || typeof doc.createElement !== 'function') return;
+    try {
+      const tables = el.querySelectorAll('table.chalk-bbt-table');
+      if (!tables || !tables.length) return;
+      tables.forEach((table) => {
+        if (table.querySelector('.chalk-bbt-dbar-span')) return;
+        const rows = Array.from(table.querySelectorAll('tr'));
+        if (rows.length < 3) return;
+        const rowX = rows[0];
+        const rowDeriv = rows[1];
+        const rowY = rows[2];
+        const derivCells = Array.from(rowDeriv.children || []);
+        for (let ci = derivCells.length - 1; ci >= 0; ci--) {
+          const td = derivCells[ci];
+          const txt = (td.textContent || '').replace(/\s+/g, '');
+          const isLegacyDbar = Boolean(
+            (td.classList && td.classList.contains('chalk-bbt-dbar-cell')) ||
+            (typeof td.querySelector === 'function' && td.querySelector('.chalk-double-bar')) ||
+            txt === '||' ||
+            txt === '$||$'
+          );
+          if (!isLegacyDbar) continue;
+
+          // Tính cột logic trước ô dbar này trong rowDeriv
+          let colStart = 0;
+          for (let k = 0; k < ci; k++) {
+            colStart += parseInt(derivCells[k].getAttribute('colspan') || '1', 10) || 1;
+          }
+          const spanCols = parseInt(td.getAttribute('colspan') || '1', 10) || 1;
+
+          // Nếu là colspan=2 (dạng cũ [y' ||] phía trên [y_left | y_right]), mở rộng thành 3 cột [side | dbar(rowspan=2) | side]
+          if (spanCols === 2) {
+            const xCells = Array.from(rowX.children || []);
+            let xAcc = 0;
+            for (const xCell of xCells) {
+              const xSpan = parseInt(xCell.getAttribute('colspan') || '1', 10) || 1;
+              if (xAcc === colStart && xSpan === 2) {
+                xCell.setAttribute('colspan', '3');
+                break;
+              }
+              xAcc += xSpan;
+            }
+            const leftSide = doc.createElement('td');
+            leftSide.className = 'chalk-bbt-dbar-side';
+            const dbarTd = doc.createElement('td');
+            dbarTd.className = 'chalk-bbt-dbar-span';
+            dbarTd.setAttribute('rowspan', '2');
+            dbarTd.setAttribute('aria-label', 'không xác định');
+            const rightSide = doc.createElement('td');
+            rightSide.className = 'chalk-bbt-dbar-side';
+            rowDeriv.replaceChild(rightSide, td);
+            rowDeriv.insertBefore(dbarTd, rightSide);
+            rowDeriv.insertBefore(leftSide, dbarTd);
+
+            // Gắn class căn trái/phải gọn cho cặp giới hạn hàng y
+            const yCells = Array.from(rowY.children || []);
+            let yAcc = 0;
+            for (const yCell of yCells) {
+              if (yAcc === colStart && yCell.classList) {
+                yCell.classList.add('chalk-dbar-val-l');
+              } else if (yAcc === colStart + 1 && yCell.classList) {
+                yCell.classList.add('chalk-dbar-val-r');
+                break;
+              }
+              yAcc += parseInt(yCell.getAttribute('colspan') || '1', 10) || 1;
+            }
+          } else if (spanCols === 1) {
+            // Dạng đơn 1 cột: biến td của rowDeriv thành rowspan="2" và xóa td || dư ở rowY
+            td.innerHTML = '';
+            td.className = 'chalk-bbt-dbar-span';
+            td.setAttribute('rowspan', '2');
+            td.setAttribute('aria-label', 'không xác định');
+            const yCells = Array.from(rowY.children || []);
+            let yAcc = 0;
+            for (const yCell of yCells) {
+              if (yAcc === colStart) {
+                const yTxt = (yCell.textContent || '').replace(/\s+/g, '');
+                if (yTxt === '||' || yTxt === '$||$' || yTxt === '') {
+                  rowY.removeChild(yCell);
+                }
+                break;
+              }
+              yAcc += parseInt(yCell.getAttribute('colspan') || '1', 10) || 1;
+            }
+          }
+        }
+      });
+    } catch (e) {}
+  }
+
   function renderMathInContainer(el) {
     if (!el) return;
+    normalizeChalkboardBBTs(el);
     try {
       if (typeof root.renderMathInElement === 'function') {
         root.renderMathInElement(el, {

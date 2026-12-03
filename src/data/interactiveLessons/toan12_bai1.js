@@ -167,7 +167,7 @@
                     <td class="chalk-bbt-label">$x$</td>
                     <td class="chalk-bbt-pt">$-\\infty$</td>
                     <td class="chalk-bbt-int"></td>
-                    <td class="chalk-bbt-pt chalk-yellow" colspan="2">$-1$</td>
+                    <td class="chalk-bbt-pt chalk-yellow" colspan="3">$-1$</td>
                     <td class="chalk-bbt-int"></td>
                     <td class="chalk-bbt-pt">$+\\infty$</td>
                   </tr>
@@ -175,7 +175,9 @@
                     <td class="chalk-bbt-label">$y\'$</td>
                     <td class="chalk-bbt-pt"></td>
                     <td class="chalk-bbt-int chalk-sign-plus">$+$</td>
-                    <td class="chalk-bbt-dbar-cell" colspan="2"><span class="chalk-double-bar"></span></td>
+                    <td class="chalk-bbt-dbar-side"></td>
+                    <td class="chalk-bbt-dbar-span" rowspan="2" aria-label="không xác định"></td>
+                    <td class="chalk-bbt-dbar-side"></td>
                     <td class="chalk-bbt-int chalk-sign-plus">$+$</td>
                     <td class="chalk-bbt-pt"></td>
                   </tr>
@@ -183,8 +185,8 @@
                     <td class="chalk-bbt-label">$y$</td>
                     <td class="chalk-bbt-val-bot">$2$</td>
                     <td class="chalk-bbt-arrow-cell"><svg class="chalk-arrow-svg" viewBox="0 0 90 34" preserveAspectRatio="none"><line x1="6" y1="28" x2="82" y2="6" stroke="#4ade80" stroke-width="2.6"/><polygon points="84,5 74,6 78,14" fill="#4ade80"/></svg></td>
-                    <td class="chalk-bbt-val-top chalk-yellow chalk-dbar-left">$+\\infty$</td>
-                    <td class="chalk-bbt-val-bot chalk-yellow chalk-dbar-right">$-\\infty$</td>
+                    <td class="chalk-bbt-val-top chalk-yellow chalk-dbar-val-l">$+\\infty$</td>
+                    <td class="chalk-bbt-val-bot chalk-yellow chalk-dbar-val-r">$-\\infty$</td>
                     <td class="chalk-bbt-arrow-cell"><svg class="chalk-arrow-svg" viewBox="0 0 90 34" preserveAspectRatio="none"><line x1="6" y1="28" x2="82" y2="6" stroke="#4ade80" stroke-width="2.6"/><polygon points="84,5 74,6 78,14" fill="#4ade80"/></svg></td>
                     <td class="chalk-bbt-val-top">$2$</td>
                   </tr>
@@ -446,7 +448,7 @@
                     <td class="chalk-bbt-int"></td>
                     <td class="chalk-bbt-pt chalk-yellow">$-1$</td>
                     <td class="chalk-bbt-int"></td>
-                    <td class="chalk-bbt-pt" colspan="2">$0$</td>
+                    <td class="chalk-bbt-pt" colspan="3">$0$</td>
                     <td class="chalk-bbt-int"></td>
                     <td class="chalk-bbt-pt chalk-yellow">$1$</td>
                     <td class="chalk-bbt-int"></td>
@@ -458,7 +460,9 @@
                     <td class="chalk-bbt-int chalk-sign-plus">$+$</td>
                     <td class="chalk-bbt-pt">$0$</td>
                     <td class="chalk-bbt-int chalk-sign-minus">$-$</td>
-                    <td class="chalk-bbt-dbar-cell" colspan="2"><span class="chalk-double-bar"></span></td>
+                    <td class="chalk-bbt-dbar-side"></td>
+                    <td class="chalk-bbt-dbar-span" rowspan="2" aria-label="không xác định"></td>
+                    <td class="chalk-bbt-dbar-side"></td>
                     <td class="chalk-bbt-int chalk-sign-minus">$-$</td>
                     <td class="chalk-bbt-pt">$0$</td>
                     <td class="chalk-bbt-int chalk-sign-plus">$+$</td>
@@ -470,8 +474,8 @@
                     <td class="chalk-bbt-arrow-cell"><svg class="chalk-arrow-svg" viewBox="0 0 60 34" preserveAspectRatio="none"><line x1="4" y1="28" x2="54" y2="6" stroke="#4ade80" stroke-width="2.4"/><polygon points="56,5 46,6 50,14" fill="#4ade80"/></svg></td>
                     <td class="chalk-bbt-val-top chalk-yellow">$-2$</td>
                     <td class="chalk-bbt-arrow-cell"><svg class="chalk-arrow-svg" viewBox="0 0 60 34" preserveAspectRatio="none"><line x1="4" y1="6" x2="54" y2="28" stroke="#fb7185" stroke-width="2.4"/><polygon points="56,29 50,20 46,28" fill="#fb7185"/></svg></td>
-                    <td class="chalk-bbt-val-bot chalk-dbar-left">$-\\infty$</td>
-                    <td class="chalk-bbt-val-top chalk-dbar-right">$+\\infty$</td>
+                    <td class="chalk-bbt-val-bot chalk-dbar-val-l">$-\\infty$</td>
+                    <td class="chalk-bbt-val-top chalk-dbar-val-r">$+\\infty$</td>
                     <td class="chalk-bbt-arrow-cell"><svg class="chalk-arrow-svg" viewBox="0 0 60 34" preserveAspectRatio="none"><line x1="4" y1="6" x2="54" y2="28" stroke="#fb7185" stroke-width="2.4"/><polygon points="56,29 50,20 46,28" fill="#fb7185"/></svg></td>
                     <td class="chalk-bbt-val-bot chalk-yellow">$2$</td>
                     <td class="chalk-bbt-arrow-cell"><svg class="chalk-arrow-svg" viewBox="0 0 60 34" preserveAspectRatio="none"><line x1="4" y1="28" x2="54" y2="6" stroke="#4ade80" stroke-width="2.4"/><polygon points="56,5 46,6 50,14" fill="#4ade80"/></svg></td>
