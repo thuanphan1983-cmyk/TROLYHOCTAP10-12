@@ -2108,7 +2108,7 @@
     // 2. Update SGK Focus Nav button if present
     const focusBtn = document.getElementById('btn-active-lecture');
     if (focusBtn) {
-      focusBtn.innerHTML = `🎬 Xem Videos: ${shortLabel}`;
+      focusBtn.innerHTML = `🎬 Video`;
       focusBtn.title = `Xem video bài giảng tương tác ${fullTitle}`;
     }
 
@@ -2135,8 +2135,8 @@
           btn = document.createElement('button');
           btn.id = 'btn-active-lecture';
           btn.className = 'btn-lecture-pulse';
-          btn.setAttribute('style', 'background: linear-gradient(135deg, #2563eb, #1d4ed8); color: #fff; font-weight: 600; padding: 6px 14px; border-radius: 8px; border: none; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;');
-          btn.innerHTML = '🎬 Xem Bài Giảng Tương Tác';
+          btn.setAttribute('style', 'background: linear-gradient(135deg, #2563eb, #1d4ed8); color: #fff; font-weight: 700; font-size: 12px; padding: 6px 10px; border-radius: 8px; border: none; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;');
+          btn.innerHTML = '🎬 Video';
           btn.title = 'Xem bài giảng tương tác đa phương tiện bám sát bài học hiện tại';
 
           btn.addEventListener('click', function(e) {

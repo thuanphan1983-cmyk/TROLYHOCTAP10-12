@@ -24,8 +24,8 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
   
-  <!-- Font Awesome Icons -->
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <!-- Font Awesome Icons (Primary CDNJS + JSDelivr Fallback) -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" onerror="this.onerror=null;this.href='https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.4.0/css/all.min.css';">
 
   <!-- Google Fonts: Tinos (Times New Roman web-optimized with full Vietnamese unicode support) -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -121,51 +121,68 @@
       --line-height-edu: 1.6;
     }
 
-    /* Toàn bộ trang web ưu tiên font Times New Roman */
-    *:not(.katex):not(.katex *), html, body, button, input, select, textarea, .font-sans, .font-serif {
+    /* Toàn bộ trang web ưu tiên font Times New Roman (bảo vệ KaTeX và Font Awesome icons) */
+    *:not(.katex):not(.katex *):not(.fa):not(.fas):not(.far):not(.fab):not(.fa-solid):not(.fa-regular):not(.fa-brands):not([class*="fa-"]),
+    html, body, button, input, select, textarea, .font-sans, .font-serif {
       font-family: var(--font-times) !important;
     }
 
     body {
       font-family: var(--font-times) !important;
       font-size: var(--size-13pt);
-      line-height: var(--line-height-edu); }
-    .fa, .fas, .far, .fal, .fad, .fab, .fa-solid, .fa-regular, .fa-brands, [class*="fa-"], [class^="fa-"], i.fa-solid, i.fa-regular, i.fa-brands { font-family: "Font Awesome 6 Free", "Font Awesome 6 Brands", FontAwesome, sans-serif !important;
+      line-height: var(--line-height-edu);
     }
 
-    /* Chuẩn cỡ chữ 13pt cho toàn bộ nội dung học tập, tin nhắn chat, đề bài, lời giải, phiếu trả lời và bảng biểu (bảo vệ các phần tử con của KaTeX) */
+    /* Chuẩn cỡ chữ 13pt cho toàn bộ nội dung học tập, tin nhắn chat, đề bài, lời giải, phiếu trả lời và bảng biểu (bảo vệ KaTeX & Font Awesome) */
     #messages-container,
-    #messages-container *:not(.katex):not(.katex *),
+    #messages-container *:not(.katex):not(.katex *):not([class*="fa-"]),
     .message-content,
-    .message-content *:not(.katex):not(.katex *),
+    .message-content *:not(.katex):not(.katex *):not([class*="fa-"]),
     .prose-math,
     .prose-math p,
     .prose-math li,
     .prose-math div:not(.katex-display):not(.katex *),
-    .prose-math span:not(.katex):not(.katex *),
+    .prose-math span:not(.katex):not(.katex *):not([class*="fa-"]),
     .prose-math blockquote,
     .prose-math td,
     .theory-body,
-    .theory-body *:not(.katex):not(.katex *),
+    .theory-body *:not(.katex):not(.katex *):not([class*="fa-"]),
     .theory-box,
-    .theory-box *:not(.katex):not(.katex *),
+    .theory-box *:not(.katex):not(.katex *):not([class*="fa-"]),
     .mcq-question,
-    .mcq-question *:not(.katex):not(.katex *),
+    .mcq-question *:not(.katex):not(.katex *):not([class*="fa-"]),
     .mcq-option-text,
-    .mcq-option-text *:not(.katex):not(.katex *),
+    .mcq-option-text *:not(.katex):not(.katex *):not([class*="fa-"]),
     .latex-content,
-    .latex-content *:not(.katex):not(.katex *),
+    .latex-content *:not(.katex):not(.katex *):not([class*="fa-"]),
     .tf-item-text,
-    .tf-item-text *:not(.katex):not(.katex *),
+    .tf-item-text *:not(.katex):not(.katex *):not([class*="fa-"]),
     .score-report,
-    .score-report *:not(.katex):not(.katex *),
+    .score-report *:not(.katex):not(.katex *):not([class*="fa-"]),
     .eval-report,
-    .eval-report *:not(.katex):not(.katex *),
+    .eval-report *:not(.katex):not(.katex *):not([class*="fa-"]),
     #sheet-questions-container,
-    #sheet-questions-container *:not(.katex):not(.katex *) {
+    #sheet-questions-container *:not(.katex):not(.katex *):not([class*="fa-"]) {
       font-family: var(--font-times) !important;
       font-size: var(--size-13pt) !important;
       line-height: var(--line-height-edu) !important;
+    }
+
+    /* Bảo vệ tuyệt đối Font Awesome Icons (tránh hiển thị ô vuông □ do bị ghi đè font Times) */
+    .fa, .fas, .fa-solid, i.fa-solid, i.fas {
+      font-family: "Font Awesome 6 Free", "FontAwesome", sans-serif !important;
+      font-weight: 900 !important;
+      font-style: normal !important;
+    }
+    .far, .fa-regular, i.fa-regular, i.far {
+      font-family: "Font Awesome 6 Free", "FontAwesome", sans-serif !important;
+      font-weight: 400 !important;
+      font-style: normal !important;
+    }
+    .fab, .fa-brands, i.fa-brands, i.fab {
+      font-family: "Font Awesome 6 Brands", "FontAwesome", sans-serif !important;
+      font-weight: 400 !important;
+      font-style: normal !important;
     }
 
     /* Custom scrollbar */
@@ -678,7 +695,8 @@
       border-radius: 0 !important;
       border: none !important;
       box-shadow: none !important;
-      min-height: calc(100vh - 55px);
+      min-height: 0 !important;
+      flex: 1 1 0% !important;
       width: 100% !important;
       max-width: 100% !important;
     }
@@ -706,11 +724,16 @@
       top: 0;
       z-index: 50;
     }
+    body.sgk-focus-active #main-workspace-wrap {
+      padding: 0 !important;
+      max-width: 100% !important;
+    }
     body.sgk-focus-active main {
       border-radius: 0 !important;
       border: none !important;
       box-shadow: none !important;
-      min-height: calc(100vh - 55px);
+      min-height: 0 !important;
+      flex: 1 1 0% !important;
     }
 
   
@@ -915,10 +938,10 @@
   <script src="src/data/interactiveLessons/toan12_bai1.js?v=12.1.6" defer></script>
   <script src="public/src/components/InteractiveChalkboard.js?v=12.1.6" defer></script>
   <script src="src/components/InteractiveChalkboard.js?v=12.1.6" defer></script>
-  <script src="public/js/interactive_lecture.js?v=11.4.2" defer></script>
-  <script src="js/interactive_lecture.js?v=11.4.2" defer></script>
+  <script src="public/js/interactive_lecture.js?v=20261206b" defer></script>
+  <script src="js/interactive_lecture.js?v=20261206b" defer></script>
 </head>
-<body class="bg-slate-100 h-screen flex flex-col font-serif text-slate-800">
+<body class="bg-slate-100 h-screen flex flex-col overflow-hidden font-serif text-slate-800">
 
   <!-- Hidden compatibility elements to support internal JS hooks safely -->
   <div class="hidden" style="display:none !important;" aria-hidden="true">
@@ -979,74 +1002,74 @@
   </header>
 
   <!-- Study Navigation Tabs (Tối ưu tuyệt đối cho Điện Thoại & Máy Tính) -->
-  <!-- Study Navigation Header Bar: 5 NÚT ĐIỀU HƯỚNG CHÍNH CĂN GIỮA -->
-  <div id="study-mode-tabs" class="bg-gradient-to-r from-indigo-950 via-indigo-900 to-indigo-950 text-white px-2 sm:px-3 py-1.5 sm:py-2 shrink-0 flex items-center justify-center shadow-md border-b border-indigo-800/60 font-serif z-20">
-    <div class="flex items-center justify-center gap-1 sm:gap-2 max-w-6xl mx-auto w-full">
+  <!-- Study Navigation Header Bar: 6 NÚT ĐIỀU HƯỚNG CHÍNH CĂN GIỮA TỐI ƯU 100% ZOOM -->
+  <div id="study-mode-tabs" class="bg-gradient-to-r from-indigo-950 via-indigo-900 to-indigo-950 text-white px-2 sm:px-3 py-1.5 shrink-0 flex items-center justify-center shadow-md border-b border-indigo-800/60 font-serif z-20">
+    <div class="flex items-center justify-center gap-1 sm:gap-1.5 max-w-[1440px] mx-auto w-full flex-wrap lg:flex-nowrap">
       
       <!-- Nút 1: 📖 HỌC BÀI THEO SGK -->
       <button 
         id="nav-btn-sgk" 
         onclick="handleNavButtonClick('sgk')" 
-        class="nav-mode-btn flex-1 py-1.5 sm:py-2 px-1 sm:px-2 rounded-xl font-bold text-xs sm:text-[11pt] md:text-[11.5pt] flex items-center justify-center gap-1 sm:gap-1.5 transition-all duration-200 active:scale-95 shadow-md border cursor-pointer whitespace-nowrap bg-white text-indigo-950 border-amber-400"
+        class="nav-mode-btn flex-1 min-w-[120px] py-1.5 px-2 rounded-xl font-bold text-xs xl:text-[11pt] flex items-center justify-center gap-1 transition-all duration-200 active:scale-95 shadow-sm border cursor-pointer whitespace-nowrap bg-white text-indigo-950 border-amber-400"
         title="Học kiến thức sách giáo khoa Kết Nối Tri Thức Khối 10, 11, 12"
       >
-        <span class="text-xs sm:text-sm">📖</span>
-        <span class="tracking-wide">HỌC BÀI THEO SGK</span>
+        <span>📖</span>
+        <span class="tracking-tight">HỌC SGK</span>
       </button>
 
       <!-- Nút 2: 📝 ÔN THI ĐỊNH KỲ -->
       <button 
         id="nav-btn-periodic" 
         onclick="handleNavButtonClick('periodic')" 
-        class="nav-mode-btn flex-1 py-1.5 sm:py-2 px-1 sm:px-2 rounded-xl font-bold text-xs sm:text-[11pt] md:text-[11.5pt] flex items-center justify-center gap-1 sm:gap-1.5 transition-all duration-200 active:scale-95 shadow-md border cursor-pointer whitespace-nowrap bg-indigo-900/80 hover:bg-white/10 text-indigo-100 hover:text-white border-white/20"
+        class="nav-mode-btn flex-1 min-w-[120px] py-1.5 px-2 rounded-xl font-bold text-xs xl:text-[11pt] flex items-center justify-center gap-1 transition-all duration-200 active:scale-95 shadow-sm border cursor-pointer whitespace-nowrap bg-indigo-900/80 hover:bg-white/10 text-indigo-100 hover:text-white border-white/20"
         title="Luyện đề ôn thi Giữa kỳ & Cuối kỳ Khối 10, 11, 12"
       >
-        <span class="text-xs sm:text-sm">📝</span>
-        <span class="tracking-wide">ÔN THI ĐỊNH KỲ</span>
+        <span>📝</span>
+        <span class="tracking-tight">ÔN THI ĐỊNH KỲ</span>
       </button>
 
       <!-- Nút 3: 🎯 ÔN THI TỐT NGHIỆP THPT -->
       <button 
         id="nav-btn-graduation" 
         onclick="handleNavButtonClick('graduation')" 
-        class="nav-mode-btn flex-1 py-1.5 sm:py-2 px-1 sm:px-2 rounded-xl font-bold text-xs sm:text-[11pt] md:text-[11.5pt] flex items-center justify-center gap-1 sm:gap-1.5 transition-all duration-200 active:scale-95 shadow-md border cursor-pointer whitespace-nowrap bg-indigo-900/80 hover:bg-white/10 text-indigo-100 hover:text-white border-white/20"
+        class="nav-mode-btn flex-1 min-w-[120px] py-1.5 px-2 rounded-xl font-bold text-xs xl:text-[11pt] flex items-center justify-center gap-1 transition-all duration-200 active:scale-95 shadow-sm border cursor-pointer whitespace-nowrap bg-indigo-900/80 hover:bg-white/10 text-indigo-100 hover:text-white border-white/20"
         title="Luyện đề thi tốt nghiệp THPT chuẩn cấu trúc Bộ GD&ĐT"
       >
-        <span class="text-xs sm:text-sm">🎯</span>
-        <span class="tracking-wide">ÔN THI TỐT NGHIỆP THPT</span>
+        <span>🎯</span>
+        <span class="tracking-tight">ÔN THI TN THPT</span>
       </button>
 
       <!-- Nút 4: 📚 ÔN THI TN THEO CHỦ ĐỀ -->
       <button 
         id="nav-btn-topic" 
         onclick="handleNavButtonClick('topic')" 
-        class="nav-mode-btn flex-1 py-1.5 sm:py-2 px-1 sm:px-2 rounded-xl font-bold text-xs sm:text-[11pt] md:text-[11.5pt] flex items-center justify-center gap-1 sm:gap-1.5 transition-all duration-200 active:scale-95 shadow-md border cursor-pointer whitespace-nowrap bg-indigo-900/80 hover:bg-white/10 text-indigo-100 hover:text-white border-white/20"
+        class="nav-mode-btn flex-1 min-w-[120px] py-1.5 px-2 rounded-xl font-bold text-xs xl:text-[11pt] flex items-center justify-center gap-1 transition-all duration-200 active:scale-95 shadow-sm border cursor-pointer whitespace-nowrap bg-indigo-900/80 hover:bg-white/10 text-indigo-100 hover:text-white border-white/20"
         title="Ôn tập tốt nghiệp theo 9 chuyên đề trọng tâm: Tóm tắt lý thuyết và 45 đề chuẩn cấu trúc Bộ GD&ĐT"
       >
-        <span class="text-xs sm:text-sm">📚</span>
-        <span class="tracking-wide">ÔN THI TN THEO CHỦ ĐỀ</span>
+        <span>📚</span>
+        <span class="tracking-tight">TN THEO CHỦ ĐỀ</span>
       </button>
 
       <!-- Nút 5: 📊 THỐNG KÊ (THEO TRƯỜNG & THEO LỚP) -->
       <button 
         id="nav-btn-stats" 
         onclick="handleNavButtonClick('stats')" 
-        class="nav-mode-btn flex-1 py-1.5 sm:py-2 px-1 sm:px-2 rounded-xl font-bold text-xs sm:text-[11pt] md:text-[11.5pt] flex items-center justify-center gap-1 sm:gap-1.5 transition-all duration-200 active:scale-95 shadow-md border cursor-pointer whitespace-nowrap bg-indigo-900/80 hover:bg-white/10 text-indigo-100 hover:text-white border-white/20"
+        class="nav-mode-btn flex-1 min-w-[100px] py-1.5 px-2 rounded-xl font-bold text-xs xl:text-[11pt] flex items-center justify-center gap-1 transition-all duration-200 active:scale-95 shadow-sm border cursor-pointer whitespace-nowrap bg-indigo-900/80 hover:bg-white/10 text-indigo-100 hover:text-white border-white/20"
         title="Xem Bảng Thống Kê Học Tập: Theo Trường THPT và Theo Lớp Học"
       >
-        <span class="text-xs sm:text-sm">📊</span>
-        <span class="tracking-wide">THỐNG KÊ</span>
+        <span>📊</span>
+        <span class="tracking-tight">THỐNG KÊ</span>
       </button>
 
       <!-- Nút 6: 🏫 LỚP HỌC ĐẢO NGƯỢC (QUẢN LÝ LỚP & BÁO CÁO) -->
       <button 
         id="nav-btn-flipped" 
         onclick="if(typeof window.openFlippedClassroomModal==='function') window.openFlippedClassroomModal('report')" 
-        class="nav-mode-btn flex-1 py-1.5 sm:py-2 px-1 sm:px-2 rounded-xl font-bold text-xs sm:text-[11pt] md:text-[11.5pt] flex items-center justify-center gap-1 sm:gap-1.5 transition-all duration-200 active:scale-95 shadow-md border cursor-pointer whitespace-nowrap bg-amber-400 hover:bg-amber-300 text-slate-950 border-amber-300"
+        class="nav-mode-btn flex-1 min-w-[135px] py-1.5 px-2 rounded-xl font-bold text-xs xl:text-[11pt] flex items-center justify-center gap-1 transition-all duration-200 active:scale-95 shadow-sm border cursor-pointer whitespace-nowrap bg-amber-400 hover:bg-amber-300 text-slate-950 border-amber-300"
         title="Quản lý lớp học đảo ngược: Tạo lớp, mã định danh HS, giao bài trước giờ lên lớp, báo cáo câu/mục/dạng sai nhiều"
       >
-        <span class="text-xs sm:text-sm">🏫</span>
-        <span class="tracking-wide">LỚP HỌC ĐẢO NGƯỢC</span>
+        <span>🏫</span>
+        <span class="tracking-tight">LỚP ĐẢO NGƯỢC</span>
       </button>
 
     </div>
@@ -1160,27 +1183,6 @@
     </div>
   </div>
 
-      <button 
-        id="btn-export-pdf-header" 
-        onclick="openEvaluationSheetModal()" 
-        class="py-1.5 sm:py-2 px-2.5 sm:px-3 rounded-xl font-bold text-xs sm:text-[12pt] flex items-center justify-center gap-1.5 transition active:scale-95 bg-white/10 hover:bg-white/20 text-rose-200 hover:text-white border border-rose-300/40 cursor-pointer whitespace-nowrap shadow-xs"
-        title="Xem và Xuất Phiếu đánh giá buổi học ra file PDF"
-      >
-        <i class="fa-solid fa-file-pdf text-rose-300 text-sm"></i>
-        <span class="hidden lg:inline">Xuất Phiếu PDF</span>
-      </button>
-
-      <button 
-        onclick="openCurriculumPicker()" 
-        class="py-1.5 sm:py-2 px-2.5 sm:px-3 rounded-xl font-bold text-xs sm:text-[11.5pt] flex items-center justify-center gap-1.5 transition active:scale-95 bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-xs cursor-pointer whitespace-nowrap"
-        title="Chọn bài học SGK khác"
-      >
-        <i class="fa-solid fa-book-bookmark"></i>
-        <span>Đổi Bài SGK</span>
-      </button>
-    </div>
-  </div>
-
   <!-- Exam Sub Navigation Bar (Chỉ hiển thị khi đang Ôn Thi Tốt Nghiệp) -->
   <div id="exam-sub-nav" class="bg-indigo-950 text-white px-3 py-2 shrink-0 hidden items-center justify-between gap-2 shadow-md border-b border-indigo-800 font-serif z-30 sticky top-0">
     <div class="flex items-center justify-between gap-2 w-full max-w-7xl mx-auto flex-wrap">
@@ -1286,56 +1288,88 @@
     </div>
   </div>
 
-  <!-- SGK Focus Mode Navigation Bar (Sticky Top) -->
-  <div id="sgk-focus-nav" class="bg-indigo-950 text-white px-3 py-2 shrink-0 hidden items-center justify-between gap-2 shadow-md border-b border-indigo-800 font-serif z-30 sticky top-0">
-    <div class="flex items-center justify-between gap-2 w-full max-w-7xl mx-auto flex-wrap">
+  <!-- SGK Focus Mode Navigation Bar (Gọn gàng 1 hàng chuẩn 100% Zoom) -->
+  <div id="sgk-focus-nav" class="bg-indigo-950 text-white px-2.5 sm:px-4 py-1.5 shrink-0 hidden items-center justify-between gap-2 shadow-md border-b border-indigo-800 font-serif z-30 sticky top-0">
+    <div class="flex items-center justify-between gap-2 w-full max-w-[1480px] mx-auto">
       <!-- Left: Grade Badge & Lesson Title -->
-      <div class="flex items-center gap-2 shrink-0">
-        <span class="px-2.5 py-1 rounded-lg bg-emerald-500 text-white font-black text-xs sm:text-sm tracking-wide shadow-xs flex items-center gap-1.5">
+      <div class="flex items-center gap-2 min-w-0 shrink">
+        <span class="px-2 py-1 rounded-lg bg-emerald-500 text-white font-black text-xs tracking-wide shadow-xs flex items-center gap-1 shrink-0 whitespace-nowrap">
           <i class="fa-solid fa-book-open"></i>
           <span id="sgk-focus-grade-badge">LỚP 12</span>
         </span>
-        <span id="sgk-focus-title" class="text-xs sm:text-sm font-bold text-white truncate max-w-[200px] sm:max-w-[360px] md:max-w-[480px]">
+        <span id="sgk-focus-title" class="text-xs sm:text-sm font-bold text-white truncate max-w-[140px] sm:max-w-[220px] lg:max-w-[300px] xl:max-w-[400px]" title="Bài học SGK">
           Bài 1: Tính đơn điệu và cực trị của hàm số
         </span>
       </div>
 
-      <!-- Center: Section pills -->
-      <div id="sgk-focus-section-pills" class="flex items-center gap-1 sm:gap-1.5 overflow-x-auto no-scrollbar shrink-0">
-        <!-- Rendered dynamically -->
+      <!-- Center: Section pills + KT Chốt Bài pill -->
+      <div class="flex items-center gap-1 overflow-x-auto no-scrollbar shrink-0">
+        <div id="sgk-focus-section-pills" class="flex items-center gap-1 shrink-0">
+          <!-- Rendered dynamically -->
+        </div>
+        <button
+          type="button"
+          id="sgk-focus-btn-closing"
+          onclick="if(typeof window.openClosingQuizTab==='function') window.openClosingQuizTab(); else switchStudyTab('tf');"
+          class="px-2 py-1 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1 whitespace-nowrap bg-indigo-900/90 hover:bg-indigo-800 text-amber-200 border border-indigo-700"
+          title="Bài kiểm tra ngắn chốt bài (mở khóa sau khi xong tất cả các mục)"
+        >
+          <span>🔒 KT Chốt bài</span>
+        </button>
       </div>
 
-      <!-- Right: Action Buttons -->
-      <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+      <!-- Right: Compact Action Buttons -->
+      <div class="flex items-center gap-1 sm:gap-1.5 shrink-0">
         <button 
           type="button" 
           id="sgk-focus-btn-flipped"
           onclick="if(typeof window.openFlippedClassroomModal==='function') window.openFlippedClassroomModal()" 
-          class="py-1.5 sm:py-2 px-2.5 sm:px-3 rounded-xl font-black text-xs sm:text-sm transition active:scale-95 bg-indigo-600 hover:bg-indigo-500 text-white shadow-sm flex items-center gap-1.5 cursor-pointer border border-indigo-400/50"
-          title="Quản lý lớp học đảo ngược, giao bài và báo cáo phần yếu"
+          class="py-1.5 px-2.5 rounded-lg font-bold text-xs transition active:scale-95 bg-indigo-600 hover:bg-indigo-500 text-white shadow-xs flex items-center gap-1 cursor-pointer border border-indigo-400/50 whitespace-nowrap"
+          title="Quản lý Lớp học đảo ngược, giao bài và báo cáo phần yếu"
         >
-          <i class="fa-solid fa-chalkboard-user text-amber-300"></i>
-          <span class="hidden sm:inline">Lớp học đảo ngược</span>
+          <span>🏫</span>
+          <span class="hidden md:inline">Lớp học</span>
         </button>
 
         <button 
           type="button" 
           onclick="openLessonPracticeModal()" 
-          class="py-1.5 sm:py-2 px-3 sm:px-3.5 rounded-xl font-black text-xs sm:text-sm transition active:scale-95 bg-gradient-to-r from-emerald-500 via-teal-500 to-emerald-600 hover:from-emerald-400 hover:to-teal-400 text-white shadow-sm flex items-center gap-1.5 cursor-pointer border border-emerald-400/40"
-          title="Làm 2 đề ôn tập bám sát nội dung bài học vừa học"
+          class="py-1.5 px-2.5 rounded-lg font-bold text-xs transition active:scale-95 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white shadow-xs flex items-center gap-1 cursor-pointer border border-emerald-400/40 whitespace-nowrap"
+          title="Mở 2 Đề kiểm tra độc lập & QR TNMaker của bài học này"
         >
-          <i class="fa-solid fa-file-pen text-amber-300"></i>
-          <span>Làm đề ôn tập</span>
+          <span>📝</span>
+          <span class="hidden sm:inline">2 Đề KT</span>
+        </button>
+
+        <button 
+          type="button" 
+          id="sgk-focus-btn-eval"
+          onclick="handleFinishLesson()" 
+          class="py-1.5 px-2.5 rounded-lg font-bold text-xs transition active:scale-95 bg-rose-600 hover:bg-rose-500 text-white shadow-xs flex items-center gap-1 cursor-pointer whitespace-nowrap"
+          title="Xem & Xuất Phiếu đánh giá buổi học (90% bài làm + 10% tương tác)"
+        >
+          <span>📊</span>
+          <span class="hidden lg:inline">Phiếu ĐG</span>
         </button>
 
         <button 
           type="button" 
           onclick="openSgkLessonSelectorModal()" 
-          class="py-1.5 sm:py-2 px-3 sm:px-3.5 rounded-xl font-bold text-xs sm:text-sm transition active:scale-95 bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-sm flex items-center gap-1.5 cursor-pointer"
+          class="py-1.5 px-2.5 rounded-lg font-bold text-xs transition active:scale-95 bg-amber-400 hover:bg-amber-300 text-slate-950 shadow-xs flex items-center gap-1 cursor-pointer whitespace-nowrap"
           title="Chọn bài học SGK khác"
         >
-          <i class="fa-solid fa-rotate text-indigo-900"></i>
-          <span>Đổi bài khác</span>
+          <span>🔄</span>
+          <span class="hidden sm:inline">Đổi bài</span>
+        </button>
+
+        <button 
+          type="button" 
+          onclick="exitSgkFocusMode()" 
+          class="py-1.5 px-2 rounded-lg font-bold text-xs transition active:scale-95 bg-white/10 hover:bg-white/20 text-indigo-100 hover:text-white border border-white/20 flex items-center gap-1 cursor-pointer whitespace-nowrap"
+          title="Hiện đầy đủ thanh công cụ (Ôn thi định kỳ, TN THPT, Thống kê...)"
+        >
+          <span>🏠</span>
+          <span class="hidden xl:inline">Menu</span>
         </button>
       </div>
     </div>
@@ -1356,7 +1390,7 @@
       <i class="fa-solid fa-angle-right text-slate-400 text-[10px]"></i>
       <div id="step-nav-3" class="flex items-center gap-1.5 whitespace-nowrap text-slate-500">
         <span class="w-5 h-5 rounded-full bg-slate-300 text-slate-700 flex items-center justify-center text-[10px]">3</span>
-        <span>6 câu Đúng / Sai (24 ý)</span>
+        <span>Bài KT Chốt Bài (6 TN • 2 Đ/S • 4 TLN)</span>
       </div>
       <i class="fa-solid fa-angle-right text-slate-400 text-[10px]"></i>
       <div id="step-nav-4" class="flex items-center gap-1.5 whitespace-nowrap text-slate-500">
@@ -1367,20 +1401,20 @@
   </div>
 
   <!-- Main Container (Không gian học tập chính tối ưu hoá cho Điện thoại & Máy tính) -->
-  <div class="flex-1 flex overflow-hidden w-full max-w-[1680px] mx-auto p-1 sm:p-3 gap-3">
+  <div id="main-workspace-wrap" class="flex-1 min-h-0 flex overflow-hidden w-full max-w-[1680px] mx-auto p-1 sm:p-2 gap-2">
     
     <!-- Main Classroom Board -->
-    <main class="flex-1 bg-white rounded-2xl shadow-sm flex flex-col border border-slate-200 overflow-hidden relative">
+    <main class="flex-1 min-h-0 bg-white rounded-2xl shadow-sm flex flex-col border border-slate-200 overflow-hidden relative">
       
       <!-- Current Lesson Banner (Hiển thị đầy đủ Họ tên, Trường, Lớp chuẩn Hình 2) -->
-      <div id="chat-lesson-banner" class="bg-indigo-50/80 border-b border-indigo-100 px-3 sm:px-4 py-2 flex items-center justify-between text-xs sm:text-[11.5pt] text-indigo-900 shrink-0 gap-2 font-serif flex-wrap">
+      <div id="chat-lesson-banner" class="bg-indigo-50/80 border-b border-indigo-100 px-3 sm:px-4 py-1.5 flex items-center justify-between text-xs sm:text-[11.5pt] text-indigo-900 shrink-0 gap-2 font-serif flex-wrap">
         <div class="flex items-center gap-1.5 sm:gap-2 truncate">
           <span class="bg-indigo-600 text-white text-[9.5pt] sm:text-[10pt] font-black px-2 py-0.5 rounded shadow-xs shrink-0">SGK</span>
           <span class="truncate font-semibold"><strong id="chat-current-lesson" class="text-indigo-950 font-bold">Bài 1: Tính đơn điệu và cực trị của hàm số</strong></span>
         </div>
         <div class="flex items-center gap-2 shrink-0">
           <!-- Student Info Badge (Họ tên, Trường, Lớp) -->
-          <div class="inline-flex items-center gap-1.5 bg-white border border-indigo-200 px-3 py-1 rounded-xl text-indigo-950 font-medium text-xs sm:text-[11pt] shadow-2xs">
+          <div class="inline-flex items-center gap-1.5 bg-white border border-indigo-200 px-3 py-0.5 rounded-xl text-indigo-950 font-medium text-xs sm:text-[11pt] shadow-2xs">
             <span>👤 <b id="display-student-name" class="font-bold text-indigo-900">Minh Anh</b></span>
             <span class="text-slate-300">•</span>
             <span id="display-student-school" class="text-slate-700">THPT Kỳ Anh</span>
@@ -1392,28 +1426,28 @@
         </div>
       </div>
 
-      <!-- PANEL 1: LÝ THUYẾT SGK (Đầy đủ 4 khối nội dung sư phạm, nút sang trắc nghiệm to rõ) -->
-      <div id="panel-theory" class="study-panel flex-1 overflow-y-auto p-3 sm:p-5 space-y-4 font-serif">
+      <!-- PANEL 1: LÝ THUYẾT SGK (Đầy đủ các khối (a)-(e) tối ưu 100% Zoom) -->
+      <div id="panel-theory" class="study-panel flex-1 min-h-0 overflow-y-auto p-3 sm:p-4 pb-10 space-y-4 font-serif">
         <!-- Rendered dynamically via renderTheoryPanel() -->
       </div>
 
-      <!-- PANEL 2: TRẮC NGHIỆM 4 LỰA CHỌN (1 Câu trọn vẹn 1 màn hình - Chạm trực tiếp A, B, C, D) -->
-      <div id="panel-mcq" class="study-panel flex-1 overflow-y-auto p-2 sm:p-5 hidden font-serif flex flex-col justify-start sm:justify-center">
+      <!-- PANEL 2: TRẮC NGHIỆM 4 LỰA CHỌN (Không dùng justify-center tránh cắt đỉnh/đáy ở 100% Zoom) -->
+      <div id="panel-mcq" class="study-panel flex-1 min-h-0 overflow-y-auto p-2.5 sm:p-4 pb-10 hidden font-serif flex flex-col justify-start">
         <!-- Rendered dynamically via renderMCQPanel() -->
       </div>
 
-      <!-- PANEL 3: PHIẾU ĐÚNG / SAI (6 CÂU 24 Ý HOẶC 4 CÂU 16 Ý) -->
-      <div id="panel-tf" class="study-panel flex-1 min-h-0 overflow-y-auto p-2 sm:p-4 pb-24 sm:pb-16 hidden font-serif flex-col">
+      <!-- PANEL 3: BÀI KT CHỐT BÀI / PHIẾU ĐÚNG SAI -->
+      <div id="panel-tf" class="study-panel flex-1 min-h-0 overflow-y-auto p-2.5 sm:p-4 pb-16 hidden font-serif flex-col">
         <!-- Rendered dynamically via renderTFPanel() -->
       </div>
 
-      <!-- PANEL 4: 4 CÂU TRẢ LỜI NGẮN (ĐIỀN ĐÁP SỐ - CHUẨN ĐỀ THI 2025) -->
-      <div id="panel-sa" class="study-panel flex-1 overflow-y-auto p-2 sm:p-4 hidden font-serif flex-col">
+      <!-- PANEL 4: CÂU TRẢ LỜI NGẮN -->
+      <div id="panel-sa" class="study-panel flex-1 min-h-0 overflow-y-auto p-2.5 sm:p-4 pb-16 hidden font-serif flex-col">
         <!-- Rendered dynamically via renderSAPanel() -->
       </div>
 
-      <!-- PANEL 4b: CÂU HỎI TỰ LUẬN (DÀNH CHO ĐỀ THI ĐỊNH KỲ KHỐI 10 & 11) -->
-      <div id="panel-essay" class="study-panel flex-1 overflow-y-auto p-2 sm:p-4 hidden font-serif flex-col">
+      <!-- PANEL 4b: CÂU HỎI TỰ LUẬN -->
+      <div id="panel-essay" class="study-panel flex-1 min-h-0 overflow-y-auto p-2.5 sm:p-4 pb-16 hidden font-serif flex-col">
         <!-- Rendered dynamically via renderEssayPanel() -->
       </div>
 
@@ -3294,8 +3328,8 @@
   <script src="kntt-section-enrichment.js?v=20261206"></script>
   <script src="kntt-closing-quizzes.js?v=20261206"></script>
   <script src="kntt-supplementary-bank.js?v=20261206"></script>
-  <script src="js/study_flow_upgrade.js?v=20261206"></script>
-  <script src="js/flipped_classroom.js?v=20261206"></script>
+  <script src="js/study_flow_upgrade.js?v=20261206b"></script>
+  <script src="js/flipped_classroom.js?v=20261206b"></script>
 
   <!-- Application Logic -->
   <script>
@@ -5397,7 +5431,9 @@
 
       const titleEl = document.getElementById('sgk-focus-title');
       if (titleEl) {
-        titleEl.textContent = (activeLesson && activeLesson.title) ? activeLesson.title : ((activeLesson && activeLesson.lessonTitle) ? activeLesson.lessonTitle : (studentInfo && studentInfo.lesson ? studentInfo.lesson : 'Bài học SGK'));
+        const fullTitle = (activeLesson && activeLesson.title) ? activeLesson.title : ((activeLesson && activeLesson.lessonTitle) ? activeLesson.lessonTitle : (studentInfo && studentInfo.lesson ? studentInfo.lesson : 'Bài học SGK'));
+        titleEl.textContent = fullTitle;
+        titleEl.title = fullTitle;
       }
 
       const pillsContainer = document.getElementById('sgk-focus-section-pills');

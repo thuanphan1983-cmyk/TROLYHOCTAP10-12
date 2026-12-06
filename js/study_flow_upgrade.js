@@ -703,17 +703,24 @@
   function updateClosingTabBadge() {
     const labelTf = document.getElementById("tab-label-tf");
     const badgeTf = document.getElementById("tab-badge-tf");
+    const focusClosingBtn = document.getElementById("sgk-focus-btn-closing");
     const b = getBridge();
     const lesson = b.getActiveLesson ? b.getActiveLesson() : window.activeLesson;
     if (!lesson || lesson.isChapterReview || lesson.isGraduationExam || lesson.isPeriodicExam) return;
 
+    const done = isAllSectionsCompleted() || isTeacherPreviewUnlocked();
     if (labelTf) labelTf.textContent = "3. Bài KT Chốt Bài";
     if (badgeTf) {
-      const done = isAllSectionsCompleted() || isTeacherPreviewUnlocked();
       badgeTf.textContent = done ? "Mở khóa" : "🔒 Khóa";
       badgeTf.className = done
         ? "bg-emerald-500 text-white text-[10px] px-1.5 py-0.2 rounded-full font-black"
         : "bg-indigo-800 text-amber-300 text-[10px] px-1.5 py-0.2 rounded-full font-bold border border-indigo-400/40";
+    }
+    if (focusClosingBtn) {
+      focusClosingBtn.innerHTML = done ? "<span>📝 KT Chốt bài</span>" : "<span>🔒 KT Chốt bài</span>";
+      focusClosingBtn.className = done
+        ? "px-2.5 py-1 rounded-lg text-xs font-black transition cursor-pointer flex items-center gap-1 whitespace-nowrap bg-emerald-500 hover:bg-emerald-400 text-white shadow-xs"
+        : "px-2 py-1 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1 whitespace-nowrap bg-indigo-900/90 hover:bg-indigo-800 text-amber-200 border border-indigo-700";
     }
   }
 
@@ -943,6 +950,17 @@
       ? rawOpts
       : optionLetters.map((k) => (rawOpts[k] !== undefined ? `${k}. ${rawOpts[k]}` : ""));
 
+    // Tự động chọn bố cục 2x2 trên máy tính khi đáp án gọn/vừa (<= 85 ký tự hiển thị) để hiển thị trọn màn hình ở 100% Zoom
+    const maxOptVisualLen = optsList.reduce((mx, raw) => {
+      const vis = String(raw || "")
+        .replace(/^[A-D]\.\s*/, "")
+        .replace(/\\[a-zA-Z]+/g, "x")
+        .replace(/[{}$\\]/g, "")
+        .trim().length;
+      return Math.max(mx, vis);
+    }, 0);
+    const optGridCls = maxOptVisualLen <= 85 ? "grid grid-cols-1 md:grid-cols-2 gap-2.5" : "grid grid-cols-1 gap-2";
+
     const optionsHTML = optsList
       .map((optText, i) => {
         const letter = optionLetters[i];
@@ -967,8 +985,8 @@
 
         return `
         <div id="panel-opt-${letter}" onclick="window.handlePanelMCQChoice('${letter}')" data-letter="${letter}"
-          class="panel-mcq-opt w-full py-2.5 sm:py-3 px-3.5 sm:px-4 rounded-xl border-2 ${extraCls} transition-all duration-150 flex items-center justify-between gap-3 group shadow-xs select-none min-h-[50px]">
-          <div class="flex items-center gap-3 flex-1 min-w-0">
+          class="panel-mcq-opt w-full py-2.5 px-3.5 rounded-xl border-2 ${extraCls} transition-all duration-150 flex items-center justify-between gap-2.5 group shadow-xs select-none min-h-[48px]">
+          <div class="flex items-center gap-2.5 flex-1 min-w-0">
             <span class="w-8 h-8 rounded-lg ${style.badge} font-black text-sm sm:text-base flex items-center justify-center shrink-0 border shadow-xs">${letter}</span>
             <span class="text-[12.5pt] sm:text-[13.5pt] text-slate-800 font-medium flex-1 leading-snug">${cleanContent}</span>
           </div>
@@ -999,10 +1017,10 @@
     qText = `<strong>Câu ${mcqIdx + 1}:</strong> ${formatRichMathText(qText)}`;
 
     container.innerHTML = `
-      <div class="max-w-3xl w-full mx-auto my-auto space-y-3 font-serif">
-        <div class="flex flex-wrap items-center justify-between gap-2 bg-indigo-50/90 px-3 py-2 rounded-xl border border-indigo-200 text-xs">
+      <div class="max-w-5xl w-full mx-auto space-y-2.5 pb-6 font-serif">
+        <div class="flex flex-wrap items-center justify-between gap-2 bg-indigo-50/90 px-3 py-1.5 rounded-xl border border-indigo-200 text-xs">
           <div class="flex items-center gap-1.5 flex-wrap">
-            <span class="bg-indigo-700 text-white font-black px-2 py-0.5 rounded shrink-0">Mục ${curSec.sectionNumber || secIndex + 1} • Câu ${mcqIdx + 1}/4</span>
+            <span class="bg-indigo-700 text-white font-black px-2.5 py-1 rounded-lg shrink-0">Mục ${curSec.sectionNumber || secIndex + 1} • Câu ${mcqIdx + 1}/4</span>
             ${qPills}
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
@@ -1012,9 +1030,9 @@
           </div>
         </div>
 
-        <div class="bg-white rounded-2xl border-2 border-indigo-200 p-4 sm:p-5 shadow-sm space-y-3">
-          <div class="flex items-center justify-between text-xs text-slate-500">
-            <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-bold">${escapeHtml(curMcq.formTag || curSec.sectionTitle)}</span>
+        <div class="bg-white rounded-2xl border-2 border-indigo-200 p-3.5 sm:p-4 shadow-sm space-y-2.5">
+          <div class="flex items-center justify-between gap-2 flex-wrap text-xs text-slate-500">
+            <span class="px-2.5 py-0.5 rounded-md bg-slate-100 text-slate-700 font-bold">${escapeHtml(curMcq.formTag || curSec.sectionTitle)}</span>
             <span class="font-bold text-indigo-800">${
               alreadyScored
                 ? `Đã chấm: ${(prog.mcqScores[qKey] * 100).toFixed(0)}% điểm câu`
@@ -1025,8 +1043,8 @@
                 : "Lần thử 3 (50% điểm)"
             }</span>
           </div>
-          <div class="text-[13pt] sm:text-[14pt] font-bold text-slate-900 leading-snug">${qText}</div>
-          <div class="space-y-2 pt-1">${optionsHTML}</div>
+          <div class="text-[13.5pt] sm:text-[14.5pt] font-bold text-slate-900 leading-snug">${qText}</div>
+          <div class="${optGridCls} pt-1">${optionsHTML}</div>
         </div>
 
         <div id="panel-mcq-feedback" class="space-y-2"></div>
@@ -1048,13 +1066,15 @@
     const sName = (b.getStudentInfo ? b.getStudentInfo() : window.studentInfo || {}).name || "em";
     const expHtml = formatRichMathText(curMcq.explanation || curMcq.explain || "");
     const hasMore = mcqIdx < 3;
-    const nextBtn = hasMore
-      ? `<button type="button" onclick="window.handleProceedToNextMCQ()" class="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl text-sm sm:text-base transition flex items-center justify-center gap-2 shadow-md cursor-pointer">
-          <span>Làm câu tiếp theo (Câu ${mcqIdx + 2}/4) 👉</span>
-        </button>`
-      : `<button type="button" onclick="window.handleCompleteSectionMCQs()" class="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-sm sm:text-base transition flex items-center justify-center gap-2 shadow-md cursor-pointer">
-          <span>🎉 Hoàn thành 4 câu Mục ${curSec.sectionNumber || secIndex + 1} 👉</span>
-        </button>`;
+    const nextAction = hasMore ? "window.handleProceedToNextMCQ()" : "window.handleCompleteSectionMCQs()";
+    const nextLabel = hasMore
+      ? `Câu tiếp theo (${mcqIdx + 2}/4) 👉`
+      : `Hoàn thành Mục ${curSec.sectionNumber || secIndex + 1} 👉`;
+    const nextBtnColor = hasMore ? "bg-indigo-600 hover:bg-indigo-700" : "bg-emerald-600 hover:bg-emerald-700";
+    const inlineNextBtn = `<button type="button" onclick="${nextAction}" class="px-3.5 py-1.5 ${nextBtnColor} text-white font-black rounded-xl text-xs sm:text-sm transition flex items-center gap-1.5 shadow-sm cursor-pointer whitespace-nowrap active:scale-95">${nextLabel}</button>`;
+    const nextBtn = `<button type="button" onclick="${nextAction}" class="w-full py-2.5 ${nextBtnColor} text-white font-bold rounded-xl text-sm sm:text-base transition flex items-center justify-center gap-2 shadow-md cursor-pointer active:scale-95">
+        <span>${hasMore ? `Làm câu tiếp theo (Câu ${mcqIdx + 2}/4) 👉` : `🎉 Hoàn thành 4 câu Mục ${curSec.sectionNumber || secIndex + 1} 👉`}</span>
+      </button>`;
 
     if (scoredVal !== undefined) {
       if (scoredVal > 0) {
@@ -1066,12 +1086,15 @@
             ? `👏 Giỏi lắm! Sau khi vận dụng Gợi ý 1, em <strong>${escapeHtml(sName)}</strong> đã làm đúng!`
             : `✨ Rất tốt! Sau Gợi ý 2, em <strong>${escapeHtml(sName)}</strong> đã kiên trì chọn đúng!`;
         fb.innerHTML = `
-          <div class="p-4 bg-emerald-50 border-2 border-emerald-300 rounded-2xl shadow-sm space-y-3 font-serif">
+          <div class="p-3.5 bg-emerald-50 border-2 border-emerald-300 rounded-2xl shadow-sm space-y-2.5 font-serif">
             <div class="flex items-center justify-between gap-2 flex-wrap">
               <div class="text-emerald-900 font-bold text-sm sm:text-base">${msg}</div>
-              <span class="px-2.5 py-0.5 rounded-full text-xs font-black bg-emerald-100 text-emerald-800 border border-emerald-300">+${pct}% điểm câu (${scoredVal.toFixed(2)} đ)</span>
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="px-2.5 py-0.5 rounded-full text-xs font-black bg-emerald-100 text-emerald-800 border border-emerald-300">+${pct}% (${scoredVal.toFixed(2)} đ)</span>
+                ${inlineNextBtn}
+              </div>
             </div>
-            <div class="bg-white p-3.5 rounded-xl border border-emerald-200 text-xs sm:text-sm text-slate-800 leading-relaxed prose-math">
+            <div class="bg-white p-3 rounded-xl border border-emerald-200 text-xs sm:text-sm text-slate-800 leading-relaxed prose-math">
               <div class="font-bold text-emerald-800 mb-1"><i class="fa-solid fa-graduation-cap mr-1"></i>Lời giải chi tiết:</div>
               <div>${expHtml}</div>
             </div>
@@ -1080,12 +1103,15 @@
         `;
       } else {
         fb.innerHTML = `
-          <div class="p-4 bg-rose-50 border-2 border-rose-300 rounded-2xl shadow-sm space-y-3 font-serif">
+          <div class="p-3.5 bg-rose-50 border-2 border-rose-300 rounded-2xl shadow-sm space-y-2.5 font-serif">
             <div class="flex items-center justify-between gap-2 flex-wrap">
               <div class="text-rose-900 font-bold text-sm sm:text-base">✕ Em đã sai 3 lần ở câu này</div>
-              <span class="px-2.5 py-0.5 rounded-full text-xs font-black bg-rose-200 text-rose-950 border border-rose-300">0% điểm câu (0.00 đ)</span>
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="px-2.5 py-0.5 rounded-full text-xs font-black bg-rose-200 text-rose-950 border border-rose-300">0% (0.00 đ)</span>
+                ${inlineNextBtn}
+              </div>
             </div>
-            <div class="bg-white p-3.5 rounded-xl border border-rose-200 text-xs sm:text-sm text-slate-800 leading-relaxed space-y-2 prose-math">
+            <div class="bg-white p-3 rounded-xl border border-rose-200 text-xs sm:text-sm text-slate-800 leading-relaxed space-y-1.5 prose-math">
               <div class="p-2 bg-rose-50 rounded-lg border border-rose-200 font-bold text-rose-950">✅ Đáp án đúng: <strong>${curMcq.correct}</strong></div>
               <div><strong>Lời giải chi tiết:</strong><br/>${expHtml}</div>
             </div>
@@ -1093,6 +1119,9 @@
           </div>
         `;
       }
+      setTimeout(() => {
+        try { fb.scrollIntoView({ behavior: "smooth", block: "nearest" }); } catch (e) {}
+      }, 60);
     } else if (attempt === 1) {
       fb.innerHTML = `
         <div class="p-4 bg-amber-50 border-2 border-amber-300 rounded-2xl shadow-sm space-y-2 font-serif">
