@@ -50,7 +50,68 @@
   // =========================================================================
   const CANONICAL_APP_URL = "https://trolyhoctaptoan10-12.vercel.app/";
   let selectedShareAsgId = null;
+  let inspectedAsgId = null;
+  let asgStudentFilter = "all"; // 'all' | 'done' | 'missing'
+  let expandedStudentKey = null;
   let justAssignedBannerMsg = "";
+
+  function toIsoDate(d) {
+    const dt = d instanceof Date ? d : new Date();
+    const y = dt.getFullYear();
+    const m = String(dt.getMonth() + 1).padStart(2, "0");
+    const day = String(dt.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  }
+
+  function addDaysIso(baseDate, days) {
+    const dt = baseDate instanceof Date ? new Date(baseDate.getTime()) : new Date();
+    dt.setDate(dt.getDate() + days);
+    return toIsoDate(dt);
+  }
+
+  function formatVnDate(isoStr) {
+    if (!isoStr) return "";
+    const m = String(isoStr).trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (!m) return String(isoStr);
+    return `${m[3]}/${m[2]}/${m[1]}`;
+  }
+
+  function formatAssignmentSchedule(asg) {
+    if (!asg) return "Trước giờ lên lớp";
+    if (asg.startDate && asg.endDate) {
+      const s = formatVnDate(asg.startDate);
+      const e = formatVnDate(asg.endDate);
+      const t = asg.dueTime ? `${asg.dueTime} ` : "";
+      return `Từ ${s} đến ${t}${e}`;
+    }
+    if (asg.endDate) {
+      return `Hạn ${asg.dueTime ? asg.dueTime + " " : ""}${formatVnDate(asg.endDate)}`;
+    }
+    return asg.dueDate || "Trước giờ lên lớp";
+  }
+
+  function getAssignmentTimeStatus(asg) {
+    if (!asg || (!asg.startDate && !asg.endDate)) {
+      return { code: "open", label: "🟢 Đang mở", badgeCls: "bg-emerald-100 text-emerald-800 border-emerald-300" };
+    }
+    const now = new Date();
+    const todayIso = toIsoDate(now);
+    if (asg.startDate && todayIso < asg.startDate) {
+      return { code: "upcoming", label: "⏳ Sắp mở", badgeCls: "bg-amber-100 text-amber-900 border-amber-300" };
+    }
+    if (asg.endDate) {
+      const dueTime = asg.dueTime || "23:59";
+      const [hh, mm] = dueTime.split(":").map((x) => parseInt(x, 10) || 0);
+      const parts = asg.endDate.split("-").map((x) => parseInt(x, 10));
+      if (parts.length === 3) {
+        const endDt = new Date(parts[0], parts[1] - 1, parts[2], hh, mm, 59);
+        if (now > endDt) {
+          return { code: "expired", label: "🔴 Đã hết hạn", badgeCls: "bg-rose-100 text-rose-800 border-rose-300" };
+        }
+      }
+    }
+    return { code: "open", label: "🟢 Đang mở", badgeCls: "bg-emerald-100 text-emerald-800 border-emerald-300" };
+  }
 
   function stripDiacritics(str) {
     return String(str || "")
@@ -112,7 +173,10 @@
       sc: cls.school || "THPT Kỳ Anh",
       l: asg.lessonId,
       lt: asg.lessonTitle,
-      d: asg.dueDate || "Trước giờ lên lớp",
+      sd: asg.startDate || "",
+      ed: asg.endDate || "",
+      dt: asg.dueTime || "",
+      d: formatAssignmentSchedule(asg),
       n: asg.note || "",
       a: asg.id
     };
@@ -152,6 +216,9 @@
         school: String(data.sc || "THPT Kỳ Anh"),
         lessonId: String(data.l),
         lessonTitle: String(data.lt || data.l),
+        startDate: String(data.sd || ""),
+        endDate: String(data.ed || ""),
+        dueTime: String(data.dt || ""),
         dueDate: String(data.d || "Trước giờ lên lớp"),
         note: String(data.n || ""),
         assignmentId: String(data.a || "asg_" + data.l),
@@ -165,11 +232,12 @@
 
   function buildZaloAssignmentMessage(cls, asg) {
     const link = buildZaloAssignmentLink(cls, asg);
+    const schedule = formatAssignmentSchedule(asg);
     const lines = [
       `📚 [LỚP HỌC ĐẢO NGƯỢC - LỚP ${cls.name}]`,
       `Thầy/Cô giao bài tự học trước giờ lên lớp (Toán ${cls.grade} - KNTT):`,
       `• Bài học: ${asg.lessonTitle}`,
-      `• Hạn hoàn thành: ${asg.dueDate || "Trước giờ lên lớp"}`
+      `• Thời gian thực hiện: ${schedule}`
     ];
     if (asg.note) lines.push(`• Dặn dò: ${asg.note}`);
     lines.push(
@@ -178,6 +246,67 @@
       `📌 Học xong nhớ bấm "Sao chép Mã Nộp Bài" trên Phiếu đánh giá để gửi lại cho Thầy/Cô nhé!`
     );
     return lines.join("\n");
+  }
+
+  function getAssignmentProgressSummary(cls, asg) {
+    const rpt = computeClassReport(cls, asg ? asg.lessonId : null);
+    const students = cls.students || [];
+    const completedStudents = [];
+    const missingStudents = [];
+    students.forEach((st) => {
+      const sub = rpt.subByStudentId[st.id];
+      if (sub) completedStudents.push({ student: st, sub });
+      else missingStudents.push(st);
+    });
+    return {
+      rpt,
+      totalCount: students.length,
+      doneCount: completedStudents.length,
+      missingCount: missingStudents.length,
+      completionRate: students.length > 0 ? Math.round((completedStudents.length / students.length) * 100) : 0,
+      completedStudents,
+      missingStudents
+    };
+  }
+
+  function buildZaloReminderMessage(cls, asg) {
+    const summary = getAssignmentProgressSummary(cls, asg);
+    const schedule = formatAssignmentSchedule(asg);
+    const link = buildZaloAssignmentLink(cls, asg);
+
+    if (summary.missingCount === 0) {
+      return [
+        `🎉 [KHEN NGỢI LỚP ${cls.name} — HOÀN THÀNH 100%]`,
+        `Bài giao: ${asg.lessonTitle}`,
+        `Thời gian: ${schedule}`,
+        `👏 Tuyệt vời! Cả ${summary.doneCount}/${summary.totalCount} học sinh của lớp đã hoàn thành đầy đủ bài tự học trước giờ lên lớp (Điểm TB: ${(summary.rpt.avgFinalPercent / 10).toFixed(2)}/10). Hẹn gặp cả lớp trên lớp học nhé!`
+      ].join("\n");
+    }
+
+    const missingLines = summary.missingStudents.map((st, idx) => `${idx + 1}. ${st.name} (Mã: ${st.id})`);
+    return [
+      `⏰ [NHẮC NHỞ HỌC BÀI - LỚP ${cls.name}]`,
+      `• Bài giao: ${asg.lessonTitle}`,
+      `• Thời gian: ${schedule}`,
+      `• Tiến độ hiện tại: ${summary.doneCount}/${summary.totalCount} bạn đã hoàn thành (${summary.completionRate}%).`,
+      `⚠️ Còn ${summary.missingCount} bạn sau CHƯA HỌC bài:`,
+      ...missingLines,
+      `👉 Các em có tên trên khẩn trương bấm vào link dưới đây để học và nộp Mã kết quả đúng hạn nhé:`,
+      link
+    ].join("\n");
+  }
+
+  function buildMissingStudentsPlainList(cls, asg) {
+    const summary = getAssignmentProgressSummary(cls, asg);
+    if (summary.missingCount === 0) {
+      return `Lớp ${cls.name} (${asg.lessonTitle}): 100% học sinh đã hoàn thành (${summary.doneCount}/${summary.totalCount}).`;
+    }
+    return (
+      `DANH SÁCH HỌC SINH CHƯA HỌC — LỚP ${cls.name}\n` +
+      `Bài: ${asg.lessonTitle} (${formatAssignmentSchedule(asg)})\n` +
+      `Chưa hoàn thành: ${summary.missingCount}/${summary.totalCount} HS\n` +
+      summary.missingStudents.map((st, i) => `${i + 1}. ${st.id} — ${st.name}`).join("\n")
+    );
   }
 
   function copyTextToClipboard(text, btnEl, successLabel, fallbackPromptTitle) {
@@ -346,7 +475,10 @@
               lessonId: "toan12_bai1",
               lessonTitle: sampleLesson12,
               grade: "12",
-              dueDate: "07:00 ngày mai",
+              startDate: toIsoDate(new Date()),
+              endDate: addDaysIso(new Date(), 2),
+              dueTime: "21:00",
+              dueDate: `Từ ${formatVnDate(toIsoDate(new Date()))} đến 21:00 ${formatVnDate(addDaysIso(new Date(), 2))}`,
               note: "Xem kỹ các dạng toán (b), làm 4 câu mỗi mục và nộp Bài KT ngắn chốt bài trước giờ lên lớp!",
               assignedAt: new Date().toISOString(),
               isActive: true
@@ -373,7 +505,10 @@
               lessonId: "toan11_bai1",
               lessonTitle: sampleLesson11,
               grade: "11",
-              dueDate: "07:00 ngày mai",
+              startDate: toIsoDate(new Date()),
+              endDate: addDaysIso(new Date(), 2),
+              dueTime: "21:00",
+              dueDate: `Từ ${formatVnDate(toIsoDate(new Date()))} đến 21:00 ${formatVnDate(addDaysIso(new Date(), 2))}`,
               note: "Hoàn thành đủ 4 mục lý thuyết và Bài KT chốt bài.",
               assignedAt: new Date().toISOString(),
               isActive: true
@@ -399,7 +534,10 @@
               lessonId: "toan10_bai1",
               lessonTitle: sampleLesson10,
               grade: "10",
-              dueDate: "07:00 ngày mai",
+              startDate: toIsoDate(new Date()),
+              endDate: addDaysIso(new Date(), 2),
+              dueTime: "21:00",
+              dueDate: `Từ ${formatVnDate(toIsoDate(new Date()))} đến 21:00 ${formatVnDate(addDaysIso(new Date(), 2))}`,
               note: "Đọc kỹ bảng chân trị và lượng từ trước khi lên lớp.",
               assignedAt: new Date().toISOString(),
               isActive: true
@@ -434,7 +572,7 @@
     }
   }
 
-  let activeInnerTab = "students"; // 'students' | 'assign' | 'report' | 'remediate'
+  let activeInnerTab = "assign"; // 'students' | 'assign' | 'report' | 'remediate'
   let activeReportLessonId = "";
   let showRemediationSolutions = true;
 
@@ -787,7 +925,7 @@
             <p class="text-xs text-slate-500 mt-0.5">
               ${
                 activeAsg
-                  ? `Bài giao hiện tại: <strong class="text-indigo-900">${esc(activeAsg.lessonTitle)}</strong> (Hạn: ${esc(activeAsg.dueDate || "Trước giờ lên lớp")})`
+                  ? `Bài giao hiện tại: <strong class="text-indigo-900">${esc(activeAsg.lessonTitle)}</strong> (${esc(formatAssignmentSchedule(activeAsg))}) • Đã học: <strong class="text-emerald-700">${rpt.completedCount}/${rpt.totalStudents} HS (${rpt.completionRate}%)</strong>`
                   : "Chưa giao bài học nào cho lớp này."
               }
             </p>
@@ -800,6 +938,13 @@
                   </button>`
                 : ""
             }
+            ${
+              activeAsg && rpt.totalStudents - rpt.completedCount > 0
+                ? `<button type="button" onclick="window.copyZaloReminderMessage('${selCls.id}', '${activeAsg.id}', this)" class="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-black shadow-xs cursor-pointer flex items-center gap-1.5" title="Sao chép danh sách học sinh chưa học kèm link bài để gửi nhóm Zalo nhắc nhở">
+                    <i class="fa-solid fa-bell"></i><span>Nhắc Zalo (${rpt.totalStudents - rpt.completedCount} chưa học)</span>
+                  </button>`
+                : ""
+            }
             <button type="button" onclick="window.deleteFlippedClass('${selCls.id}')" class="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer">
               <i class="fa-solid fa-trash mr-1"></i>Xóa lớp
             </button>
@@ -808,9 +953,9 @@
 
         <div class="flex flex-wrap items-center gap-1.5 bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs font-bold">
           ${[
-            { k: "students", icon: "fa-users", label: "1. Danh sách & Mã định danh HS" },
-            { k: "assign", icon: "fa-paper-plane", label: "2. Giao bài trước giờ lên lớp" },
-            { k: "report", icon: "fa-chart-column", label: "3. Báo cáo Hoàn thành & Lỗi sai" },
+            { k: "assign", icon: "fa-paper-plane", label: "1. Giao bài & Tiến độ lớp" },
+            { k: "students", icon: "fa-users", label: "2. Danh sách & Mã HS" },
+            { k: "report", icon: "fa-chart-column", label: "3. Báo cáo Lỗi sai" },
             { k: "remediate", icon: "fa-chalkboard-user", label: "4. Chữa phần yếu & Bài tập bổ sung" }
           ]
             .map(
@@ -917,6 +1062,307 @@
     `;
   }
 
+  function renderMissingStudentsZaloCard(cls, asg, summary) {
+    if (!cls || !asg) return "";
+    const schedule = formatAssignmentSchedule(asg);
+    if (summary.missingCount === 0) {
+      return `
+        <div class="p-4 rounded-2xl bg-emerald-50 border-2 border-emerald-300 flex flex-wrap items-center justify-between gap-3">
+          <div class="text-xs sm:text-sm text-emerald-950">
+            <div class="font-black text-emerald-900">🎉 Tuyệt vời! 100% học sinh Lớp ${esc(cls.name)} (${summary.doneCount}/${summary.totalCount} em) đã hoàn thành bài học này!</div>
+            <div class="text-xs text-emerald-800 mt-0.5">${esc(asg.lessonTitle)} • ${esc(schedule)}</div>
+          </div>
+          <button type="button" onclick="window.copyZaloReminderMessage('${cls.id}', '${asg.id}', this)"
+            class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs cursor-pointer shadow-xs whitespace-nowrap">
+            🎉 Chép tin nhắn khen cả lớp gửi Zalo
+          </button>
+        </div>
+      `;
+    }
+
+    const missingChips = summary.missingStudents
+      .map(
+        (st, idx) => `
+          <div class="px-3 py-1.5 rounded-xl bg-white border border-rose-200 flex items-center gap-2 text-xs shadow-2xs">
+            <span class="w-5 h-5 rounded-full bg-rose-600 text-white font-black text-[10px] flex items-center justify-center shrink-0">${idx + 1}</span>
+            <span class="font-mono font-bold text-rose-800">${esc(st.id)}</span>
+            <span class="font-bold text-slate-900">${esc(st.name)}</span>
+          </div>
+        `
+      )
+      .join("");
+
+    return `
+      <div class="p-4 rounded-2xl bg-gradient-to-br from-rose-50 via-amber-50/70 to-orange-50 border-2 border-rose-300 space-y-3 shadow-xs">
+        <div class="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="px-2.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-black uppercase">NHẮC NHỞ QUA ZALO</span>
+              <span class="text-xs font-bold text-rose-800">Chưa học: ${summary.missingCount}/${summary.totalCount} HS (${100 - summary.completionRate}%)</span>
+            </div>
+            <h6 class="font-black text-sm sm:text-base text-rose-950 mt-1">📢 Danh sách các em CHƯA HỌC bài "${esc(asg.lessonTitle)}"</h6>
+            <p class="text-xs text-slate-600 mt-0.5">Thời gian giao: <strong>${esc(schedule)}</strong> • Bấm nút bên dưới để sao chép tin nhắn kèm danh sách & link học gửi thẳng vào nhóm Zalo lớp.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+            <button type="button" onclick="window.copyZaloReminderMessage('${cls.id}', '${asg.id}', this)"
+              class="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-black text-xs shadow-sm cursor-pointer active:scale-95 whitespace-nowrap">
+              💬 Chép Tin nhắn nhắc Zalo (kèm Link học)
+            </button>
+            <button type="button" onclick="window.copyMissingStudentsList('${cls.id}', '${asg.id}', this)"
+              class="px-3 py-2 rounded-xl bg-white hover:bg-rose-100 text-rose-900 border border-rose-300 font-bold text-xs cursor-pointer whitespace-nowrap">
+              📋 Chép riêng DS chưa học
+            </button>
+          </div>
+        </div>
+        <div class="flex flex-wrap gap-2">${missingChips}</div>
+      </div>
+    `;
+  }
+
+  function renderStudentInlineDetailRow(st, sub) {
+    if (!sub) {
+      return `
+        <tr class="bg-rose-50/50 border-b border-rose-200">
+          <td colspan="9" class="p-3.5 text-xs text-rose-900">
+            <strong>${esc(st.name)} (${esc(st.id)})</strong> hiện <strong>chưa hoàn thành</strong> bài học này. Thầy/Cô có thể bấm <em>"Chép Tin nhắn nhắc Zalo"</em> ở trên để nhắc em vào học.
+          </td>
+        </tr>
+      `;
+    }
+
+    const workPts = ((sub.workPercent || 0) * 0.09).toFixed(2);
+    const interPts = ((sub.interactionPercent || 0) * 0.01).toFixed(2);
+    const interCount = (sub.interactions && sub.interactions.totalInteractions) || 0;
+    const durStr = sub.durationFormatted || (sub.durationSeconds ? `${Math.round(sub.durationSeconds / 60)} phút` : "—");
+    const submittedAt = sub.timestamp ? new Date(sub.timestamp).toLocaleString("vi-VN") : "—";
+
+    const items = Array.isArray(sub.itemResults) ? sub.itemResults : [];
+    const secAgg = {};
+    items.forEach((it) => {
+      const k = it.sectionNumber ? `Mục ${it.sectionNumber}` : "Khác";
+      if (!secAgg[k]) secAgg[k] = { label: it.sectionTitle || k, ok: 0, total: 0 };
+      secAgg[k].total++;
+      if (it.isCorrect) secAgg[k].ok++;
+    });
+
+    const secBadges = Object.values(secAgg)
+      .map((s) => {
+        const pct = s.total > 0 ? Math.round((s.ok / s.total) * 100) : 0;
+        const clsColor = pct >= 75 ? "bg-emerald-100 text-emerald-900 border-emerald-300" : pct >= 50 ? "bg-amber-100 text-amber-950 border-amber-300" : "bg-rose-100 text-rose-900 border-rose-300";
+        return `<span class="px-2.5 py-1 rounded-lg border text-xs font-bold ${clsColor}">${esc(s.label)}: Đúng ${s.ok}/${s.total} (${pct}%)</span>`;
+      })
+      .join("");
+
+    const itemRows = items
+      .map(
+        (it, idx) => `
+          <div class="p-2.5 rounded-xl border ${it.isCorrect ? "bg-emerald-50/50 border-emerald-200" : "bg-rose-50/70 border-rose-200"} flex items-start justify-between gap-2 text-xs">
+            <div class="space-y-0.5 flex-1">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="px-1.5 py-0.5 rounded font-black text-[10px] ${it.isCorrect ? "bg-emerald-600 text-white" : "bg-rose-600 text-white"}">${it.isCorrect ? "✓ ĐÚNG" : "✕ SAI"}</span>
+                <span class="font-bold text-indigo-900">Mục ${it.sectionNumber || 1}</span>
+                ${it.formTag ? `<span class="text-slate-500">• ${esc(it.formTag)}</span>` : ""}
+              </div>
+              <div class="text-slate-900 font-medium prose-math"><strong>Câu ${idx + 1}:</strong> ${formatRichMathText(String(it.question || "").replace(/^\*\*Câu\s*\d+:\*\*\s*/i, ""))}</div>
+            </div>
+          </div>
+        `
+      )
+      .join("");
+
+    return `
+      <tr class="bg-indigo-50/40 border-b-2 border-indigo-200">
+        <td colspan="9" class="p-3.5 sm:p-4 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-indigo-200 pb-2">
+            <div class="text-xs sm:text-sm font-black text-indigo-950">
+              🔎 CHI TIẾT QUÁ TRÌNH HỌC CỦA EM: ${esc(st.name)} (${esc(st.id)})
+            </div>
+            <span class="text-[11px] text-slate-600">Nộp bài lúc: <strong>${esc(submittedAt)}</strong></span>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+            <div class="p-2.5 rounded-xl bg-white border border-slate-200">
+              <div class="text-slate-500 font-bold">Điểm bài làm (90%)</div>
+              <div class="font-black text-indigo-900 text-sm mt-0.5">${sub.workPercent || 0}% <span class="text-xs font-semibold text-slate-500">(${workPts}/9.00đ)</span></div>
+            </div>
+            <div class="p-2.5 rounded-xl bg-white border border-slate-200">
+              <div class="text-slate-500 font-bold">Điểm tương tác (10%)</div>
+              <div class="font-black text-sky-800 text-sm mt-0.5">${sub.interactionPercent || 0}% <span class="text-xs font-semibold text-slate-500">(${interPts}/1.00đ • ${interCount} lượt hỏi)</span></div>
+            </div>
+            <div class="p-2.5 rounded-xl bg-white border border-slate-200">
+              <div class="text-slate-500 font-bold">Tổng điểm & Xếp loại</div>
+              <div class="font-black text-emerald-700 text-sm mt-0.5">${Number(sub.finalScore10 || 0).toFixed(2)}/10 • ${esc(sub.rank || "—")}</div>
+            </div>
+            <div class="p-2.5 rounded-xl bg-white border border-slate-200">
+              <div class="text-slate-500 font-bold">Thời gian học bài</div>
+              <div class="font-black text-slate-800 text-sm mt-0.5">⏱️ ${esc(durStr)}</div>
+            </div>
+          </div>
+
+          ${secBadges ? `<div class="space-y-1"><div class="text-xs font-black text-slate-700">Kết quả theo từng Mục học:</div><div class="flex flex-wrap gap-1.5">${secBadges}</div></div>` : ""}
+
+          ${
+            items.length > 0
+              ? `<div class="space-y-1.5">
+                  <div class="text-xs font-black text-slate-700">Chi tiết từng câu em đã làm (${items.filter((x) => x.isCorrect).length}/${items.length} câu đúng):</div>
+                  <div class="grid grid-cols-1 md:grid-cols-2 gap-2">${itemRows}</div>
+                </div>`
+              : `<div class="text-xs text-slate-500 italic">Bản nộp này chỉ ghi nhận điểm tổng hợp (chưa có log từng câu).</div>`
+          }
+        </td>
+      </tr>
+    `;
+  }
+
+  function renderAssignmentDetailSection(cls, asg) {
+    if (!cls || !asg) return "";
+    const summary = getAssignmentProgressSummary(cls, asg);
+    const statusObj = getAssignmentTimeStatus(asg);
+    const schedule = formatAssignmentSchedule(asg);
+    const rpt = summary.rpt;
+
+    const allRowsData = (cls.students || []).map((st, idx) => ({
+      idx: idx + 1,
+      st,
+      sub: rpt.subByStudentId[st.id] || null
+    }));
+
+    const filteredRows = allRowsData.filter((r) => {
+      if (asgStudentFilter === "done") return Boolean(r.sub);
+      if (asgStudentFilter === "missing") return !r.sub;
+      return true;
+    });
+
+    const tableRows = filteredRows
+      .map((r) => {
+        const { idx, st, sub } = r;
+        const expKey = `${asg.id}::${st.id}`;
+        const isExpanded = expandedStudentKey === expKey;
+        const wrongCount = sub && Array.isArray(sub.itemResults) ? sub.itemResults.filter((x) => !x.isCorrect).length : 0;
+        const totalItems = sub && Array.isArray(sub.itemResults) ? sub.itemResults.length : 0;
+        const durStr = sub ? sub.durationFormatted || (sub.durationSeconds ? `${Math.round(sub.durationSeconds / 60)}p` : "—") : "—";
+
+        const rankCls = !sub
+          ? "text-slate-400"
+          : sub.overallPercent >= 90
+          ? "bg-amber-100 text-amber-900"
+          : sub.overallPercent >= 75
+          ? "bg-emerald-100 text-emerald-900"
+          : sub.overallPercent >= 65
+          ? "bg-blue-100 text-blue-900"
+          : sub.overallPercent >= 50
+          ? "bg-orange-100 text-orange-900"
+          : "bg-rose-100 text-rose-900";
+
+        return `
+          <tr class="border-b border-slate-100 hover:bg-indigo-50/30 transition ${isExpanded ? "bg-indigo-50/50" : ""}">
+            <td class="p-2 text-center font-bold text-slate-500">${idx}</td>
+            <td class="p-2 text-center"><span class="px-2 py-0.5 rounded-lg bg-indigo-50 border border-indigo-200 font-mono font-black text-indigo-900 text-xs">${esc(st.id)}</span></td>
+            <td class="p-2 font-bold text-slate-900">${esc(st.name)}</td>
+            <td class="p-2 text-center">
+              ${
+                sub
+                  ? `<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold">✓ Đã học</span>`
+                  : `<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[11px] font-bold">✕ Chưa học</span>`
+              }
+            </td>
+            <td class="p-2 text-center font-semibold text-slate-700">${sub ? `${sub.workPercent}%` : "—"}</td>
+            <td class="p-2 text-center font-semibold text-sky-700">${sub ? `${sub.interactionPercent}%` : "—"}</td>
+            <td class="p-2 text-center font-black text-indigo-950">
+              ${sub ? `${Number(sub.finalScore10 || 0).toFixed(2)} đ` : "—"}
+              ${sub && totalItems > 0 ? `<div class="text-[10px] font-semibold ${wrongCount > 0 ? "text-rose-600" : "text-emerald-600"}">Sai ${wrongCount}/${totalItems} câu</div>` : ""}
+            </td>
+            <td class="p-2 text-center">
+              ${sub ? `<span class="px-2 py-0.5 rounded-lg font-black text-[10px] ${rankCls}">${esc(sub.rank)}</span><div class="text-[10px] text-slate-500 mt-0.5">${esc(durStr)}</div>` : `<span class="text-slate-400 text-xs">—</span>`}
+            </td>
+            <td class="p-2 text-center">
+              <button type="button" onclick="window.toggleStudentLearningDetail('${asg.id}', '${esc(st.id).replace(/'/g, "\\'")}')"
+                class="px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer whitespace-nowrap ${
+                  isExpanded
+                    ? "bg-indigo-700 text-white"
+                    : sub
+                    ? "bg-indigo-100 hover:bg-indigo-200 text-indigo-900"
+                    : "bg-slate-100 hover:bg-slate-200 text-slate-600"
+                }">
+                ${isExpanded ? "Thu gọn ▲" : sub ? "🔎 Chi tiết" : "Xem"}
+              </button>
+            </td>
+          </tr>
+          ${isExpanded ? renderStudentInlineDetailRow(st, sub) : ""}
+        `;
+      })
+      .join("");
+
+    return `
+      <div id="fc-asg-detail-panel" class="bg-white rounded-2xl border-2 border-indigo-300 p-4 sm:p-5 space-y-4 shadow-sm">
+        <div class="flex flex-wrap items-start justify-between gap-2 border-b border-slate-200 pb-3">
+          <div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="px-2.5 py-0.5 rounded-full text-[10px] font-black border ${statusObj.badgeCls}">${statusObj.label}</span>
+              <span class="text-xs font-bold text-slate-600">📅 ${esc(schedule)}</span>
+            </div>
+            <h5 class="font-black text-base sm:text-lg text-indigo-950 mt-1">📊 CHI TIẾT HỌC TẬP: ${esc(asg.lessonTitle)}</h5>
+          </div>
+          <div class="flex flex-wrap gap-2 text-xs">
+            <div class="px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 font-black">
+              ✅ Đã học: ${summary.doneCount}/${summary.totalCount} HS (${summary.completionRate}%)
+            </div>
+            <div class="px-3 py-1.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 font-black">
+              ⚠️ Chưa học: ${summary.missingCount} HS
+            </div>
+            <div class="px-3 py-1.5 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-900 font-black">
+              Điểm TB: ${(rpt.avgFinalPercent / 10).toFixed(2)}/10
+            </div>
+          </div>
+        </div>
+
+        <!-- Danh sách học sinh chưa học để gửi lên nhóm Zalo nhắc nhở -->
+        ${renderMissingStudentsZaloCard(cls, asg, summary)}
+
+        <!-- Bộ lọc & Bảng chi tiết từng học sinh -->
+        <div class="space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h6 class="font-black text-sm text-indigo-950">👩‍🎓 Chi tiết quá trình học của từng học sinh (bấm "🔎 Chi tiết" để xem từng câu & từng mục):</h6>
+            <div class="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs font-bold">
+              ${[
+                { k: "all", label: `Tất cả (${summary.totalCount})` },
+                { k: "done", label: `✅ Đã học (${summary.doneCount})` },
+                { k: "missing", label: `⚠️ Chưa học (${summary.missingCount})` }
+              ]
+                .map(
+                  (f) => `<button type="button" onclick="window.setAsgStudentFilter('${f.k}')" class="px-2.5 py-1 rounded-lg cursor-pointer transition ${
+                    asgStudentFilter === f.k ? "bg-indigo-600 text-white shadow-2xs" : "text-slate-700 hover:bg-white"
+                  }">${f.label}</button>`
+                )
+                .join("")}
+            </div>
+          </div>
+
+          <div class="rounded-xl border border-slate-200 overflow-hidden">
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs sm:text-sm border-collapse">
+                <thead class="bg-indigo-50 text-indigo-950 font-black border-b border-indigo-200 text-xs">
+                  <tr>
+                    <th class="p-2 text-center w-10">STT</th>
+                    <th class="p-2 text-center w-24">Mã HS</th>
+                    <th class="p-2">Họ và tên</th>
+                    <th class="p-2 text-center">Trạng thái</th>
+                    <th class="p-2 text-center">Bài làm (90%)</th>
+                    <th class="p-2 text-center">Tương tác (10%)</th>
+                    <th class="p-2 text-center">Tổng điểm</th>
+                    <th class="p-2 text-center">Xếp loại / TG</th>
+                    <th class="p-2 text-center w-24">Xem chi tiết</th>
+                  </tr>
+                </thead>
+                <tbody>${tableRows || `<tr><td colspan="9" class="p-5 text-center text-slate-400">Không có học sinh nào trong mục lọc này.</td></tr>`}</tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   function renderAssignTab(cls) {
     const lessons = getCurriculumLessonsByGrade(cls.grade);
     const activeAsg =
@@ -924,6 +1370,14 @@
       (cls.assignments || []).find((a) => a.isActive) ||
       (cls.assignments || [])[0] ||
       null;
+
+    const inspectedAsg =
+      (inspectedAsgId && (cls.assignments || []).find((a) => a.id === inspectedAsgId)) ||
+      activeAsg ||
+      null;
+
+    const todayIso = toIsoDate(new Date());
+    const defaultEndIso = addDaysIso(new Date(), 2);
 
     const shareUrl = activeAsg ? buildZaloAssignmentLink(cls, activeAsg) : "";
     const rosterCount = (cls.students || []).length;
@@ -947,7 +1401,7 @@
               </div>
               <h5 class="font-black text-sm sm:text-base text-sky-950 mt-1.5">🔗 ${esc(activeAsg.lessonTitle)}</h5>
               <p class="text-xs text-slate-600 mt-0.5">
-                Hạn: <strong>${esc(activeAsg.dueDate || "Trước giờ lên lớp")}</strong> • Đã đính kèm sẵn danh sách <strong>${rosterCount} học sinh</strong> (HS chỉ cần chạm chọn đúng tên / mã định danh của mình).
+                📅 <strong>${esc(formatAssignmentSchedule(activeAsg))}</strong> • Đã đính kèm sẵn danh sách <strong>${rosterCount} học sinh</strong> (HS chỉ cần chạm chọn đúng tên / mã định danh của mình).
               </p>
             </div>
           </div>
@@ -992,41 +1446,89 @@
       : "";
 
     const asgList = (cls.assignments || [])
-      .map(
-        (a) => `
-      <div class="p-3.5 rounded-xl border-2 ${a.isActive ? "border-indigo-500 bg-indigo-50/50" : "border-slate-200 bg-white"} flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <div class="flex items-center gap-2 flex-wrap">
-            ${a.isActive ? `<span class="px-2 py-0.5 rounded-full bg-indigo-600 text-white text-[10px] font-black">ĐANG GIAO CHÍNH</span>` : ""}
-            <span class="font-black text-sm text-indigo-950">${esc(a.lessonTitle)}</span>
+      .map((a) => {
+        const sum = getAssignmentProgressSummary(cls, a);
+        const stObj = getAssignmentTimeStatus(a);
+        const isInspected = inspectedAsg && inspectedAsg.id === a.id;
+        return `
+      <div class="p-3.5 sm:p-4 rounded-2xl border-2 transition ${
+        isInspected
+          ? "border-indigo-500 bg-indigo-50/50 shadow-xs"
+          : a.isActive
+          ? "border-sky-300 bg-sky-50/30"
+          : "border-slate-200 bg-white"
+      } space-y-2.5">
+        <div class="flex flex-wrap items-start justify-between gap-2">
+          <div class="space-y-1 flex-1 min-w-[240px]">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              ${a.isActive ? `<span class="px-2 py-0.5 rounded-full bg-indigo-600 text-white text-[10px] font-black">ĐANG GIAO CHÍNH</span>` : ""}
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-black border ${stObj.badgeCls}">${stObj.label}</span>
+              <span class="font-black text-sm sm:text-base text-indigo-950">${esc(a.lessonTitle)}</span>
+            </div>
+            <div class="text-xs text-slate-600">
+              📅 <strong>${esc(formatAssignmentSchedule(a))}</strong>${a.note ? ` • Dặn dò: ${esc(a.note)}` : ""}
+            </div>
           </div>
-          <div class="text-xs text-slate-600 mt-1">Hạn hoàn thành: <strong>${esc(a.dueDate || "Trước giờ lên lớp")}</strong> • Dặn dò: ${esc(a.note || "Không có")}</div>
+          <div class="flex items-center gap-1.5 flex-wrap shrink-0">
+            <button type="button" onclick="window.inspectAssignmentDetail('${a.id}')"
+              class="px-3 py-1.5 rounded-lg ${isInspected ? "bg-indigo-700 text-white" : "bg-indigo-100 hover:bg-indigo-200 text-indigo-950"} text-xs font-black cursor-pointer">
+              👁️ Xem chi tiết (${sum.doneCount}/${sum.totalCount})
+            </button>
+            ${
+              sum.missingCount > 0
+                ? `<button type="button" onclick="window.copyZaloReminderMessage('${cls.id}', '${a.id}', this)"
+                    class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-black cursor-pointer">
+                    📢 Nhắc Zalo (${sum.missingCount} chưa học)
+                  </button>`
+                : `<span class="px-2.5 py-1.5 rounded-lg bg-emerald-100 text-emerald-800 text-xs font-black">✓ Đủ 100%</span>`
+            }
+            <button type="button" onclick="window.showZaloLinkForAssignment('${cls.id}', '${a.id}')" class="px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold cursor-pointer">🔗 Link Zalo</button>
+            ${!a.isActive ? `<button type="button" onclick="window.setActiveAssignment('${cls.id}', '${a.id}')" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold cursor-pointer">Đặt bài chính</button>` : ""}
+            <button type="button" onclick="window.openAssignedLessonDirectly('${esc(a.lessonTitle).replace(/'/g, "\\'")}', '${cls.grade}')" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold cursor-pointer">Mở bài</button>
+            <button type="button" onclick="window.deleteAssignment('${cls.id}', '${a.id}')" class="px-2 py-1.5 rounded-lg bg-rose-50 text-rose-700 text-xs font-bold cursor-pointer">Xóa</button>
+          </div>
         </div>
-        <div class="flex items-center gap-1.5 flex-wrap">
-          <button type="button" onclick="window.showZaloLinkForAssignment('${cls.id}', '${a.id}')" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold cursor-pointer">🔗 Link Zalo</button>
-          ${!a.isActive ? `<button type="button" onclick="window.setActiveAssignment('${cls.id}', '${a.id}')" class="px-3 py-1.5 rounded-lg bg-indigo-100 text-indigo-800 text-xs font-bold cursor-pointer">Đặt làm bài chính</button>` : ""}
-          <button type="button" onclick="window.openAssignedLessonDirectly('${esc(a.lessonTitle)}', '${cls.grade}')" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold cursor-pointer">Mở bài học</button>
-          <button type="button" onclick="window.deleteAssignment('${cls.id}', '${a.id}')" class="px-2.5 py-1.5 rounded-lg bg-rose-50 text-rose-700 text-xs font-bold cursor-pointer">Xóa</button>
+
+        <!-- Thanh tiến độ cụ thể của từng bài giao -->
+        <div class="flex flex-wrap items-center gap-3 text-xs pt-1 border-t border-slate-200/70">
+          <div class="flex-1 min-w-[180px] flex items-center gap-2">
+            <div class="flex-1 h-2.5 bg-slate-200 rounded-full overflow-hidden">
+              <div class="h-full ${sum.completionRate >= 80 ? "bg-emerald-500" : sum.completionRate >= 50 ? "bg-indigo-600" : "bg-amber-500"}" style="width:${sum.completionRate}%"></div>
+            </div>
+            <span class="font-black text-indigo-950 shrink-0">${sum.completionRate}%</span>
+          </div>
+          <span class="font-bold text-emerald-700">✅ Đã học: ${sum.doneCount}/${sum.totalCount} HS</span>
+          <span class="font-bold ${sum.missingCount > 0 ? "text-rose-700" : "text-slate-500"}">⚠️ Chưa học: ${sum.missingCount} HS</span>
+          <span class="font-bold text-slate-700">Điểm TB: <strong>${(sum.rpt.avgFinalPercent / 10).toFixed(2)}/10</strong></span>
         </div>
       </div>
-    `
-      )
+    `;
+      })
       .join("");
 
     return `
       <div class="space-y-4">
+        <!-- 1. Form Giao Bài Mới (Từ ngày -> Đến ngày) -->
         <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-3 shadow-xs">
-          <h5 class="font-black text-sm sm:text-base text-indigo-950"><i class="fa-solid fa-paper-plane text-indigo-600 mr-1.5"></i>Giao bài học trước giờ lên lớp cho Lớp ${esc(cls.name)} (Khối ${cls.grade})</h5>
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs sm:text-sm">
-            <div class="sm:col-span-2">
+          <h5 class="font-black text-sm sm:text-base text-indigo-950"><i class="fa-solid fa-paper-plane text-indigo-600 mr-1.5"></i>Giao bài học mới cho Lớp ${esc(cls.name)} (Khối ${cls.grade})</h5>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 text-xs sm:text-sm">
+            <div class="sm:col-span-2 lg:col-span-5">
               <label class="block font-bold text-slate-700 mb-1">Chọn bài học SGK KNTT:</label>
-              <select id="fc-assign-lesson" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 font-bold bg-white">
+              <select id="fc-assign-lesson" class="w-full px-3 py-2 rounded-xl border border-slate-300 font-bold bg-white">
                 ${lessons.map((l) => `<option value="${l.id}" ${activeAsg && activeAsg.lessonId === l.id ? "selected" : ""}>${esc(l.lessonTitle)}</option>`).join("")}
               </select>
             </div>
-            <div>
-              <label class="block font-bold text-slate-700 mb-1">Hạn nộp (trước tiết học):</label>
-              <input type="text" id="fc-assign-due" value="07:00 sáng ngày mai" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 font-semibold" />
+            <div class="lg:col-span-3">
+              <label class="block font-bold text-slate-700 mb-1">📅 Từ ngày:</label>
+              <input type="date" id="fc-assign-start" value="${todayIso}" class="w-full px-3 py-2 rounded-xl border border-slate-300 font-semibold bg-white" />
+            </div>
+            <div class="lg:col-span-2">
+              <label class="block font-bold text-slate-700 mb-1">📅 Đến ngày:</label>
+              <input type="date" id="fc-assign-end" value="${defaultEndIso}" class="w-full px-3 py-2 rounded-xl border border-slate-300 font-semibold bg-white" />
+            </div>
+            <div class="lg:col-span-2">
+              <label class="block font-bold text-slate-700 mb-1">⏰ Giờ hạn:</label>
+              <input type="time" id="fc-assign-time" value="21:00" class="w-full px-3 py-2 rounded-xl border border-slate-300 font-semibold bg-white" />
             </div>
           </div>
           <div class="text-xs sm:text-sm">
@@ -1038,16 +1540,25 @@
           </button>
         </div>
 
-        ${zaloShareCard}
-
-        <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-2.5 shadow-xs">
-          <h5 class="font-black text-sm text-slate-900">📚 Các bài học đã giao (${(cls.assignments || []).length})</h5>
-          ${asgList || `<p class="text-xs text-slate-400">Chưa có bài học nào được giao.</p>`}
+        <!-- 2. Danh sách các bài được giao cho lớp (hiển thị cụ thể số HS đã học / chưa học) -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-3 shadow-xs">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h5 class="font-black text-sm sm:text-base text-slate-900">📚 Danh sách bài được giao cho Lớp ${esc(cls.name)} (${(cls.assignments || []).length} bài)</h5>
+            <span class="text-xs text-slate-500">Bấm <strong>"👁️ Xem chi tiết"</strong> trên từng bài để xem cụ thể từng em học thế nào & danh sách em chưa học</span>
+          </div>
+          ${asgList || `<p class="text-xs text-slate-400">Chưa có bài học nào được giao cho lớp này.</p>`}
         </div>
 
+        <!-- 3. Chi tiết học tập của từng em & Danh sách chưa học gửi Zalo nhắc nhở -->
+        ${inspectedAsg ? renderAssignmentDetailSection(cls, inspectedAsg) : ""}
+
+        <!-- 4. Hộp Link giao bài & QR gửi nhóm Zalo -->
+        ${zaloShareCard}
+
+        <!-- 5. Nhập Mã Nộp Bài từ HS -->
         <div class="bg-sky-50 rounded-2xl border border-sky-200 p-4 space-y-2.5 shadow-xs">
           <h5 class="font-black text-sm text-sky-950"><i class="fa-solid fa-qrcode text-sky-600 mr-1.5"></i>Nhập Mã Nộp Bài từ Học sinh (đồng bộ kết quả từ Zalo / điện thoại HS)</h5>
-          <p class="text-xs text-sky-900">Học sinh học xong bấm <strong>"Sao chép Mã Nộp Bài"</strong> trên Phiếu đánh giá gửi qua Zalo cho thầy/cô. Dán 1 hoặc nhiều mã (mỗi mã 1 dòng) vào đây để cập nhật ngay vào báo cáo lớp:</p>
+          <p class="text-xs text-sky-900">Học sinh học xong bấm <strong>"Sao chép Mã Nộp Bài"</strong> trên Phiếu đánh giá gửi qua Zalo cho thầy/cô. Dán 1 hoặc nhiều mã (mỗi mã 1 dòng) vào đây để cập nhật ngay vào danh sách đã học & báo cáo lớp:</p>
           <textarea id="fc-import-sub-codes" rows="2" placeholder="Dán mã KNTT_SUB_... vào đây" class="w-full px-3 py-2 rounded-xl border border-sky-300 bg-white text-xs font-mono"></textarea>
           <button type="button" onclick="window.importStudentSubmissionCodes('${cls.id}')" class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs cursor-pointer">Nhập kết quả HS vào lớp</button>
         </div>
@@ -1192,7 +1703,15 @@
           </div>
         </div>
 
-        <!-- HS chưa làm / dưới chuẩn -->
+        <!-- HS chưa học (gửi Zalo nhắc nhở) & HS cần hỗ trợ -->
+        ${(() => {
+          const matchedAsg =
+            (cls.assignments || []).find((a) => a.lessonId === rpt.targetLessonId) ||
+            (cls.assignments || []).find((a) => a.isActive) ||
+            (cls.assignments || [])[0];
+          return matchedAsg ? renderMissingStudentsZaloCard(cls, matchedAsg, getAssignmentProgressSummary(cls, matchedAsg)) : "";
+        })()}
+
         <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-2 shadow-xs">
           <h5 class="font-black text-sm text-slate-900">⚠️ Học sinh chưa hoàn thành hoặc cần hỗ trợ (&lt; 65%):</h5>
           <div class="flex flex-wrap gap-2">
@@ -1365,6 +1884,11 @@
     const db = loadDb();
     db.selectedClassId = clsId;
     activeReportLessonId = "";
+    inspectedAsgId = null;
+    selectedShareAsgId = null;
+    expandedStudentKey = null;
+    asgStudentFilter = "all";
+    justAssignedBannerMsg = "";
     saveDb(db);
     renderFlippedClassroomUI();
   };
@@ -1467,11 +1991,18 @@
 
   window.assignLessonToClass = function (clsId) {
     const sel = document.getElementById("fc-assign-lesson");
-    const due = (document.getElementById("fc-assign-due")?.value || "").trim();
+    const startDate = (document.getElementById("fc-assign-start")?.value || "").trim() || toIsoDate(new Date());
+    const endDate = (document.getElementById("fc-assign-end")?.value || "").trim() || addDaysIso(new Date(), 2);
+    const dueTime = (document.getElementById("fc-assign-time")?.value || "").trim() || "21:00";
     const note = (document.getElementById("fc-assign-note")?.value || "").trim();
     if (!sel) return;
+    if (startDate && endDate && endDate < startDate) {
+      alert("Ngày kết thúc (Đến ngày) không được nhỏ hơn ngày bắt đầu (Từ ngày)!");
+      return;
+    }
     const lessonId = sel.value;
     const lessonTitle = sel.options[sel.selectedIndex]?.text || lessonId;
+    const formattedDue = formatAssignmentSchedule({ startDate, endDate, dueTime });
 
     const db = loadDb();
     const cls = db.classes.find((c) => c.id === clsId);
@@ -1480,7 +2011,10 @@
     const existing = (cls.assignments || []).find((a) => a.lessonId === lessonId);
     let activeId = "";
     if (existing) {
-      existing.dueDate = due;
+      existing.startDate = startDate;
+      existing.endDate = endDate;
+      existing.dueTime = dueTime;
+      existing.dueDate = formattedDue;
       existing.note = note;
       existing.isActive = true;
       existing.assignedAt = new Date().toISOString();
@@ -1492,7 +2026,10 @@
         lessonId,
         lessonTitle,
         grade: cls.grade,
-        dueDate: due,
+        startDate,
+        endDate,
+        dueTime,
+        dueDate: formattedDue,
         note,
         assignedAt: new Date().toISOString(),
         isActive: true
@@ -1500,12 +2037,56 @@
     }
     activeReportLessonId = lessonId;
     selectedShareAsgId = activeId;
-    justAssignedBannerMsg = `Đã giao bài "${lessonTitle}" cho Lớp ${cls.name}! Sao chép Link bên dưới gửi ngay vào nhóm Zalo lớp.`;
+    inspectedAsgId = activeId;
+    asgStudentFilter = "all";
+    expandedStudentKey = null;
+    justAssignedBannerMsg = `Đã giao bài "${lessonTitle}" (${formattedDue}) cho Lớp ${cls.name}! Sao chép Link bên dưới gửi ngay vào nhóm Zalo lớp.`;
     saveDb(db);
     renderFlippedClassroomUI();
     setTimeout(() => {
       document.getElementById("fc-zalo-share-box")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }, 60);
+  };
+
+  window.inspectAssignmentDetail = function (asgId) {
+    inspectedAsgId = asgId;
+    asgStudentFilter = "all";
+    expandedStudentKey = null;
+    renderFlippedClassroomUI();
+    setTimeout(() => {
+      document.getElementById("fc-asg-detail-panel")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }, 60);
+  };
+
+  window.setAsgStudentFilter = function (filter) {
+    asgStudentFilter = filter;
+    renderFlippedClassroomUI();
+  };
+
+  window.toggleStudentLearningDetail = function (asgId, stuId) {
+    const key = `${asgId}::${stuId}`;
+    expandedStudentKey = expandedStudentKey === key ? null : key;
+    renderFlippedClassroomUI();
+  };
+
+  window.copyZaloReminderMessage = function (clsId, asgId, btnEl) {
+    const db = loadDb();
+    const cls = db.classes.find((c) => c.id === clsId);
+    if (!cls) return;
+    const asg = (cls.assignments || []).find((a) => a.id === asgId) || (cls.assignments || []).find((a) => a.isActive) || (cls.assignments || [])[0];
+    if (!asg) return;
+    const msg = buildZaloReminderMessage(cls, asg);
+    copyTextToClipboard(msg, btnEl, "✅ Đã chép Tin nhắn nhắc Zalo!", "Sao chép Tin nhắn nhắc nhở dán vào nhóm Zalo lớp:");
+  };
+
+  window.copyMissingStudentsList = function (clsId, asgId, btnEl) {
+    const db = loadDb();
+    const cls = db.classes.find((c) => c.id === clsId);
+    if (!cls) return;
+    const asg = (cls.assignments || []).find((a) => a.id === asgId) || (cls.assignments || []).find((a) => a.isActive) || (cls.assignments || [])[0];
+    if (!asg) return;
+    const txt = buildMissingStudentsPlainList(cls, asg);
+    copyTextToClipboard(txt, btnEl, "✅ Đã chép DS chưa học!", "Sao chép danh sách học sinh chưa học:");
   };
 
   window.showZaloLinkForAssignment = function (clsId, asgId) {
@@ -1802,7 +2383,7 @@
         <div class="text-xs sm:text-sm text-amber-950">
           <span class="px-2 py-0.5 rounded bg-amber-500 text-slate-950 font-black text-[10px] mr-1.5 uppercase">Lớp học đảo ngược • ${esc(cls.name)}</span>
           <strong>Bài Thầy giao trước giờ lên lớp:</strong> ${esc(activeAsg.lessonTitle)}
-          <span class="text-xs text-slate-700 block sm:inline sm:ml-2">(Hạn: ${esc(activeAsg.dueDate || "Trước giờ lên lớp")})</span>
+          <span class="text-xs text-slate-700 block sm:inline sm:ml-2">(📅 ${esc(formatAssignmentSchedule(activeAsg))})</span>
         </div>
         ${
           !isViewingAssigned
@@ -1880,7 +2461,10 @@
     const existingAsg = (cls.assignments || []).find((a) => a.lessonId === info.lessonId);
     if (existingAsg) {
       existingAsg.lessonTitle = info.lessonTitle;
-      existingAsg.dueDate = info.dueDate;
+      existingAsg.startDate = info.startDate || existingAsg.startDate || "";
+      existingAsg.endDate = info.endDate || existingAsg.endDate || "";
+      existingAsg.dueTime = info.dueTime || existingAsg.dueTime || "";
+      existingAsg.dueDate = formatAssignmentSchedule(info);
       existingAsg.note = info.note;
       existingAsg.isActive = true;
     } else {
@@ -1889,7 +2473,10 @@
         lessonId: info.lessonId,
         lessonTitle: info.lessonTitle,
         grade: info.grade,
-        dueDate: info.dueDate,
+        startDate: info.startDate || "",
+        endDate: info.endDate || "",
+        dueTime: info.dueTime || "",
+        dueDate: formatAssignmentSchedule(info),
         note: info.note,
         assignedAt: new Date().toISOString(),
         isActive: true
@@ -2081,7 +2668,7 @@
           </div>
           <h3 class="text-base sm:text-xl font-black mt-1.5 leading-snug">📚 ${esc(info.lessonTitle)}</h3>
           <div class="mt-2 p-2.5 rounded-xl bg-white/10 border border-white/20 text-xs space-y-1">
-            <div>⏰ <strong>Hạn hoàn thành:</strong> ${esc(info.dueDate)}</div>
+            <div>📅 <strong>Thời gian thực hiện:</strong> ${esc(formatAssignmentSchedule(info))}</div>
             ${info.note ? `<div>📝 <strong>Dặn dò của Thầy/Cô:</strong> ${esc(info.note)}</div>` : ""}
           </div>
         </div>
