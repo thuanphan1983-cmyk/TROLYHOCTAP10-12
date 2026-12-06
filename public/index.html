@@ -3328,8 +3328,8 @@
   <script src="kntt-section-enrichment.js?v=20261206"></script>
   <script src="kntt-closing-quizzes.js?v=20261206"></script>
   <script src="kntt-supplementary-bank.js?v=20261206"></script>
-  <script src="js/study_flow_upgrade.js?v=20261206b"></script>
-  <script src="js/flipped_classroom.js?v=20261206b"></script>
+  <script src="js/study_flow_upgrade.js?v=20261206c"></script>
+  <script src="js/flipped_classroom.js?v=20261206c"></script>
 
   <!-- Application Logic -->
   <script>
@@ -42661,7 +42661,9 @@ function renderSAPanel() {
       getCurrentAppMode: () => currentAppMode,
       getElapsedSeconds: () => studyElapsedSeconds,
       stopStudyTimer: () => stopStudyTimer(),
-      formatDuration: (s) => formatDuration(s)
+      formatDuration: (s) => formatDuration(s),
+      updateStudentDisplayInfo: () => updateStudentDisplayInfo(),
+      updateAuthUIBadge: () => updateAuthUIBadge()
     };
 
     // Auto init on load & ensure full math rendering across desktop & mobile
@@ -42696,6 +42698,13 @@ function renderSAPanel() {
         // Cập nhật huy hiệu trạng thái xác thực
         updateAuthUIBadge();
         updateStudentDisplayInfo();
+
+        // =========================================================================
+        // ƯU TIÊN 0: HỌC SINH VÀO TỪ LINK GIAO BÀI ZALO (?giao=...) -> BỎ QUA API KEY, MỞ CHECK-IN 1 CHẠM
+        // =========================================================================
+        if (typeof window.handleIncomingZaloAssignmentLink === 'function' && window.handleIncomingZaloAssignmentLink()) {
+          return;
+        }
 
         // =========================================================================
         // LUỒNG TRUY CẬP 2 BƯỚC BẮT BUỘC:

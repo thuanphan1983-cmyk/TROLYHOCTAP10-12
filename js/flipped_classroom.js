@@ -45,6 +45,162 @@
     return html;
   }
 
+  // =========================================================================
+  // TẠO & GIẢI MÃ LINK GIAO BÀI LỚP HỌC ĐẢO NGƯỢC (GỬI QUA ZALO NHÓM LỚP)
+  // =========================================================================
+  const CANONICAL_APP_URL = "https://trolyhoctaptoan10-12.vercel.app/";
+  let selectedShareAsgId = null;
+  let justAssignedBannerMsg = "";
+
+  function stripDiacritics(str) {
+    return String(str || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/đ/g, "d")
+      .replace(/Đ/g, "D")
+      .toLowerCase();
+  }
+
+  function toBase64Url(str) {
+    try {
+      const bytes = new TextEncoder().encode(str);
+      let bin = "";
+      for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+      return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    } catch (e) {
+      return btoa(unescape(encodeURIComponent(str))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    }
+  }
+
+  function fromBase64Url(b64) {
+    let s = String(b64 || "").replace(/-/g, "+").replace(/_/g, "/");
+    while (s.length % 4) s += "=";
+    try {
+      const bin = atob(s);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return new TextDecoder().decode(bytes);
+    } catch (e) {
+      return decodeURIComponent(escape(atob(s)));
+    }
+  }
+
+  function getShareBaseUrl() {
+    try {
+      if (window.location && (window.location.protocol === "http:" || window.location.protocol === "https:")) {
+        return window.location.origin + window.location.pathname;
+      }
+    } catch (e) {}
+    return CANONICAL_APP_URL;
+  }
+
+  function buildZaloAssignmentLink(cls, asg) {
+    if (!cls || !asg) return CANONICAL_APP_URL;
+    const base = getShareBaseUrl();
+    const prefix = `${String(cls.name || "").toUpperCase()}-`;
+    const students = cls.students || [];
+    const compactRoster = students.map((st) => {
+      const sid = String(st.id || "").trim();
+      const shortId = sid.toUpperCase().startsWith(prefix) ? sid.slice(prefix.length) : sid;
+      return `${shortId}|${String(st.name || "").trim()}`;
+    });
+
+    const corePayload = {
+      v: 1,
+      c: cls.name,
+      g: String(cls.grade || "12"),
+      sc: cls.school || "THPT Kỳ Anh",
+      l: asg.lessonId,
+      lt: asg.lessonTitle,
+      d: asg.dueDate || "Trước giờ lên lớp",
+      n: asg.note || "",
+      a: asg.id
+    };
+
+    const fullPayload = Object.assign({}, corePayload, { p: prefix, s: compactRoster });
+    let encoded = toBase64Url(JSON.stringify(fullPayload));
+    let url = `${base}?giao=${encoded}`;
+
+    // Zalo & trình duyệt di động hỗ trợ tốt <= 3500 ký tự; nếu lớp quá đông thì giữ bản siêu gọn không nhúng DS
+    if (url.length > 3400) {
+      encoded = toBase64Url(JSON.stringify(corePayload));
+      url = `${base}?giao=${encoded}`;
+    }
+    return url;
+  }
+
+  function decodeZaloAssignmentParam(param) {
+    if (!param) return null;
+    try {
+      const data = JSON.parse(fromBase64Url(param));
+      if (!data || !data.c || !data.l) return null;
+      const prefix = typeof data.p === "string" ? data.p : `${String(data.c).toUpperCase()}-`;
+      const roster = Array.isArray(data.s)
+        ? data.s
+            .map((entry) => {
+              const parts = String(entry || "").split("|");
+              if (parts.length < 2) return null;
+              const rawId = parts[0].trim();
+              const fullId = rawId.includes("-") ? rawId : prefix + rawId;
+              return { id: fullId, name: parts.slice(1).join("|").trim(), note: "" };
+            })
+            .filter(Boolean)
+        : [];
+      return {
+        className: String(data.c),
+        grade: String(data.g || "12"),
+        school: String(data.sc || "THPT Kỳ Anh"),
+        lessonId: String(data.l),
+        lessonTitle: String(data.lt || data.l),
+        dueDate: String(data.d || "Trước giờ lên lớp"),
+        note: String(data.n || ""),
+        assignmentId: String(data.a || "asg_" + data.l),
+        roster
+      };
+    } catch (e) {
+      console.error("Lỗi giải mã link giao bài Zalo:", e);
+      return null;
+    }
+  }
+
+  function buildZaloAssignmentMessage(cls, asg) {
+    const link = buildZaloAssignmentLink(cls, asg);
+    const lines = [
+      `📚 [LỚP HỌC ĐẢO NGƯỢC - LỚP ${cls.name}]`,
+      `Thầy/Cô giao bài tự học trước giờ lên lớp (Toán ${cls.grade} - KNTT):`,
+      `• Bài học: ${asg.lessonTitle}`,
+      `• Hạn hoàn thành: ${asg.dueDate || "Trước giờ lên lớp"}`
+    ];
+    if (asg.note) lines.push(`• Dặn dò: ${asg.note}`);
+    lines.push(
+      `👉 Các em bấm vào link bên dưới, chọn đúng tên / mã định danh của mình để vào học ngay:`,
+      link,
+      `📌 Học xong nhớ bấm "Sao chép Mã Nộp Bài" trên Phiếu đánh giá để gửi lại cho Thầy/Cô nhé!`
+    );
+    return lines.join("\n");
+  }
+
+  function copyTextToClipboard(text, btnEl, successLabel, fallbackPromptTitle) {
+    const done = () => {
+      if (btnEl) {
+        const prev = btnEl.innerHTML;
+        btnEl.innerHTML = successLabel || "✅ Đã sao chép!";
+        setTimeout(() => {
+          btnEl.innerHTML = prev;
+        }, 2000);
+      } else {
+        alert(successLabel || "Đã sao chép thành công! Thầy/Cô chỉ cần dán (Ctrl+V) vào nhóm Zalo lớp.");
+      }
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done).catch(() => {
+        prompt(fallbackPromptTitle || "Sao chép nội dung bên dưới gửi nhóm Zalo:", text);
+      });
+    } else {
+      prompt(fallbackPromptTitle || "Sao chép nội dung bên dưới gửi nhóm Zalo:", text);
+    }
+  }
+
   function renderMathIn(el) {
     if (el && typeof window.renderMath === "function") {
       try {
@@ -636,9 +792,18 @@
               }
             </p>
           </div>
-          <button type="button" onclick="window.deleteFlippedClass('${selCls.id}')" class="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer">
-            <i class="fa-solid fa-trash mr-1"></i>Xóa lớp
-          </button>
+          <div class="flex items-center gap-1.5 flex-wrap">
+            ${
+              activeAsg
+                ? `<button type="button" onclick="window.copyZaloAssignmentLink('${selCls.id}', '${activeAsg.id}', this)" class="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-black shadow-xs cursor-pointer flex items-center gap-1.5" title="Sao chép Link bài đang giao để gửi qua nhóm Zalo lớp">
+                    <i class="fa-solid fa-link"></i><span>Chép Link Zalo</span>
+                  </button>`
+                : ""
+            }
+            <button type="button" onclick="window.deleteFlippedClass('${selCls.id}')" class="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer">
+              <i class="fa-solid fa-trash mr-1"></i>Xóa lớp
+            </button>
+          </div>
         </div>
 
         <div class="flex flex-wrap items-center gap-1.5 bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs font-bold">
@@ -754,18 +919,91 @@
 
   function renderAssignTab(cls) {
     const lessons = getCurriculumLessonsByGrade(cls.grade);
+    const activeAsg =
+      (selectedShareAsgId && (cls.assignments || []).find((a) => a.id === selectedShareAsgId)) ||
+      (cls.assignments || []).find((a) => a.isActive) ||
+      (cls.assignments || [])[0] ||
+      null;
+
+    const shareUrl = activeAsg ? buildZaloAssignmentLink(cls, activeAsg) : "";
+    const rosterCount = (cls.students || []).length;
+
+    const zaloShareCard = activeAsg
+      ? `
+        <div id="fc-zalo-share-box" class="bg-gradient-to-br from-sky-50 via-blue-50 to-indigo-50 rounded-2xl border-2 border-sky-400 p-4 sm:p-5 space-y-3 shadow-sm">
+          ${
+            justAssignedBannerMsg
+              ? `<div class="px-3 py-2 rounded-xl bg-emerald-600 text-white font-bold text-xs sm:text-sm flex items-center gap-2 shadow-xs">
+                  <i class="fa-solid fa-circle-check"></i>
+                  <span>${esc(justAssignedBannerMsg)}</span>
+                </div>`
+              : ""
+          }
+          <div class="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="px-2.5 py-0.5 rounded-full bg-sky-600 text-white text-[10px] font-black uppercase tracking-wide">LINK GỬI NHÓM ZALO LỚP ${esc(cls.name)}</span>
+                <span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300 text-[10px] font-bold">HS bấm link vào học ngay • Không cần API Key</span>
+              </div>
+              <h5 class="font-black text-sm sm:text-base text-sky-950 mt-1.5">🔗 ${esc(activeAsg.lessonTitle)}</h5>
+              <p class="text-xs text-slate-600 mt-0.5">
+                Hạn: <strong>${esc(activeAsg.dueDate || "Trước giờ lên lớp")}</strong> • Đã đính kèm sẵn danh sách <strong>${rosterCount} học sinh</strong> (HS chỉ cần chạm chọn đúng tên / mã định danh của mình).
+              </p>
+            </div>
+          </div>
+
+          <div class="flex flex-col sm:flex-row gap-2">
+            <input type="text" id="fc-zalo-url-input" readonly value="${esc(shareUrl)}" onclick="this.select()"
+              class="flex-1 px-3 py-2 rounded-xl border border-sky-300 bg-white font-mono text-xs text-sky-950 focus:outline-none focus:ring-2 focus:ring-sky-500" />
+            <button type="button" onclick="window.copyZaloAssignmentLink('${cls.id}', '${activeAsg.id}', this)"
+              class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-black text-xs sm:text-sm shadow-sm cursor-pointer whitespace-nowrap active:scale-95">
+              📋 Sao chép Link gửi Zalo
+            </button>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2 pt-0.5">
+            <button type="button" onclick="window.copyZaloAssignmentMessage('${cls.id}', '${activeAsg.id}', this)"
+              class="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-xs cursor-pointer active:scale-95">
+              💬 Chép Tin nhắn mẫu gửi nhóm Zalo
+            </button>
+            <button type="button" onclick="window.toggleZaloAssignmentQR('${cls.id}', '${activeAsg.id}')"
+              class="px-3.5 py-2 rounded-xl bg-white hover:bg-sky-100 text-sky-900 border border-sky-300 font-bold text-xs cursor-pointer">
+              📱 Hiện / Ẩn mã QR vào bài
+            </button>
+            <a href="${esc(shareUrl)}" target="_blank" rel="noopener"
+              class="px-3.5 py-2 rounded-xl bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-300 font-bold text-xs inline-flex items-center gap-1">
+              👁️ Xem thử góc nhìn HS
+            </a>
+          </div>
+
+          <div id="fc-zalo-qr-wrap" class="hidden pt-2 border-t border-sky-200 flex flex-col sm:flex-row items-center gap-4">
+            <div id="fc-zalo-qr-canvas" class="bg-white p-2.5 rounded-xl border border-sky-200 shadow-xs shrink-0"></div>
+            <div class="text-xs text-slate-700 space-y-2">
+              <p class="font-bold text-sky-950">Mã QR truy cập thẳng bài giao Lớp ${esc(cls.name)}</p>
+              <p>Thầy/Cô có thể tải ảnh mã QR này gửi vào nhóm Zalo hoặc chiếu lên màn hình cuối tiết để cả lớp quét điện thoại vào học ngay.</p>
+              <button type="button" onclick="window.downloadZaloAssignmentQR('${esc(cls.name)}')"
+                class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs cursor-pointer">
+                ⬇️ Tải ảnh QR gửi Zalo (.png)
+              </button>
+            </div>
+          </div>
+        </div>
+      `
+      : "";
+
     const asgList = (cls.assignments || [])
       .map(
         (a) => `
       <div class="p-3.5 rounded-xl border-2 ${a.isActive ? "border-indigo-500 bg-indigo-50/50" : "border-slate-200 bg-white"} flex flex-wrap items-center justify-between gap-2">
         <div>
-          <div class="flex items-center gap-2">
+          <div class="flex items-center gap-2 flex-wrap">
             ${a.isActive ? `<span class="px-2 py-0.5 rounded-full bg-indigo-600 text-white text-[10px] font-black">ĐANG GIAO CHÍNH</span>` : ""}
             <span class="font-black text-sm text-indigo-950">${esc(a.lessonTitle)}</span>
           </div>
           <div class="text-xs text-slate-600 mt-1">Hạn hoàn thành: <strong>${esc(a.dueDate || "Trước giờ lên lớp")}</strong> • Dặn dò: ${esc(a.note || "Không có")}</div>
         </div>
-        <div class="flex items-center gap-1.5">
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <button type="button" onclick="window.showZaloLinkForAssignment('${cls.id}', '${a.id}')" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold cursor-pointer">🔗 Link Zalo</button>
           ${!a.isActive ? `<button type="button" onclick="window.setActiveAssignment('${cls.id}', '${a.id}')" class="px-3 py-1.5 rounded-lg bg-indigo-100 text-indigo-800 text-xs font-bold cursor-pointer">Đặt làm bài chính</button>` : ""}
           <button type="button" onclick="window.openAssignedLessonDirectly('${esc(a.lessonTitle)}', '${cls.grade}')" class="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold cursor-pointer">Mở bài học</button>
           <button type="button" onclick="window.deleteAssignment('${cls.id}', '${a.id}')" class="px-2.5 py-1.5 rounded-lg bg-rose-50 text-rose-700 text-xs font-bold cursor-pointer">Xóa</button>
@@ -783,7 +1021,7 @@
             <div class="sm:col-span-2">
               <label class="block font-bold text-slate-700 mb-1">Chọn bài học SGK KNTT:</label>
               <select id="fc-assign-lesson" class="w-full px-3 py-2.5 rounded-xl border border-slate-300 font-bold bg-white">
-                ${lessons.map((l) => `<option value="${l.id}">${esc(l.lessonTitle)}</option>`).join("")}
+                ${lessons.map((l) => `<option value="${l.id}" ${activeAsg && activeAsg.lessonId === l.id ? "selected" : ""}>${esc(l.lessonTitle)}</option>`).join("")}
               </select>
             </div>
             <div>
@@ -795,10 +1033,12 @@
             <label class="block font-bold text-slate-700 mb-1">Hướng dẫn / Ghi chú của Giáo viên:</label>
             <input type="text" id="fc-assign-note" value="Học tuần tự từng mục (a)-(e), xem 5 FAQ nếu chưa rõ và hoàn thành Bài kiểm tra ngắn chốt bài!" class="w-full px-3 py-2 rounded-xl border border-slate-300" />
           </div>
-          <button type="button" onclick="window.assignLessonToClass('${cls.id}')" class="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs sm:text-sm shadow cursor-pointer">
-            ✅ Giao bài học này cho Lớp ${esc(cls.name)}
+          <button type="button" onclick="window.assignLessonToClass('${cls.id}')" class="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs sm:text-sm shadow cursor-pointer active:scale-95">
+            ✅ Giao bài & Tạo Link gửi Zalo cho Lớp ${esc(cls.name)}
           </button>
         </div>
+
+        ${zaloShareCard}
 
         <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-2.5 shadow-xs">
           <h5 class="font-black text-sm text-slate-900">📚 Các bài học đã giao (${(cls.assignments || []).length})</h5>
@@ -806,8 +1046,8 @@
         </div>
 
         <div class="bg-sky-50 rounded-2xl border border-sky-200 p-4 space-y-2.5 shadow-xs">
-          <h5 class="font-black text-sm text-sky-950"><i class="fa-solid fa-qrcode text-sky-600 mr-1.5"></i>Nhập Mã Nộp Bài từ Học sinh (đồng bộ kết quả từ điện thoại HS)</h5>
-          <p class="text-xs text-sky-900">Học sinh học ở nhà bấm <strong>"Sao chép Mã Nộp Bài"</strong> trên Phiếu đánh giá gửi cho thầy/cô. Dán 1 hoặc nhiều mã (mỗi mã 1 dòng) vào đây để cập nhật ngay vào báo cáo lớp:</p>
+          <h5 class="font-black text-sm text-sky-950"><i class="fa-solid fa-qrcode text-sky-600 mr-1.5"></i>Nhập Mã Nộp Bài từ Học sinh (đồng bộ kết quả từ Zalo / điện thoại HS)</h5>
+          <p class="text-xs text-sky-900">Học sinh học xong bấm <strong>"Sao chép Mã Nộp Bài"</strong> trên Phiếu đánh giá gửi qua Zalo cho thầy/cô. Dán 1 hoặc nhiều mã (mỗi mã 1 dòng) vào đây để cập nhật ngay vào báo cáo lớp:</p>
           <textarea id="fc-import-sub-codes" rows="2" placeholder="Dán mã KNTT_SUB_... vào đây" class="w-full px-3 py-2 rounded-xl border border-sky-300 bg-white text-xs font-mono"></textarea>
           <button type="button" onclick="window.importStudentSubmissionCodes('${cls.id}')" class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs cursor-pointer">Nhập kết quả HS vào lớp</button>
         </div>
@@ -1238,14 +1478,17 @@
     if (!cls) return;
     (cls.assignments || []).forEach((a) => (a.isActive = false));
     const existing = (cls.assignments || []).find((a) => a.lessonId === lessonId);
+    let activeId = "";
     if (existing) {
       existing.dueDate = due;
       existing.note = note;
       existing.isActive = true;
       existing.assignedAt = new Date().toISOString();
+      activeId = existing.id;
     } else {
+      activeId = "asg_" + Date.now();
       cls.assignments.unshift({
-        id: "asg_" + Date.now(),
+        id: activeId,
         lessonId,
         lessonTitle,
         grade: cls.grade,
@@ -1256,9 +1499,132 @@
       });
     }
     activeReportLessonId = lessonId;
+    selectedShareAsgId = activeId;
+    justAssignedBannerMsg = `Đã giao bài "${lessonTitle}" cho Lớp ${cls.name}! Sao chép Link bên dưới gửi ngay vào nhóm Zalo lớp.`;
     saveDb(db);
-    alert(`Đã giao bài "${lessonTitle}" cho Lớp ${cls.name} thành công!`);
     renderFlippedClassroomUI();
+    setTimeout(() => {
+      document.getElementById("fc-zalo-share-box")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }, 60);
+  };
+
+  window.showZaloLinkForAssignment = function (clsId, asgId) {
+    selectedShareAsgId = asgId;
+    justAssignedBannerMsg = "";
+    renderFlippedClassroomUI();
+    setTimeout(() => {
+      const box = document.getElementById("fc-zalo-share-box");
+      if (box) box.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      const inp = document.getElementById("fc-zalo-url-input");
+      if (inp) inp.select();
+    }, 60);
+  };
+
+  window.copyZaloAssignmentLink = function (clsId, asgId, btnEl) {
+    const db = loadDb();
+    const cls = db.classes.find((c) => c.id === clsId);
+    if (!cls) return;
+    const asg = (cls.assignments || []).find((a) => a.id === asgId) || (cls.assignments || []).find((a) => a.isActive) || (cls.assignments || [])[0];
+    if (!asg) return;
+    const url = buildZaloAssignmentLink(cls, asg);
+    copyTextToClipboard(url, btnEl, "✅ Đã chép Link Zalo!", "Sao chép Link gửi nhóm Zalo lớp:");
+  };
+
+  window.copyZaloAssignmentMessage = function (clsId, asgId, btnEl) {
+    const db = loadDb();
+    const cls = db.classes.find((c) => c.id === clsId);
+    if (!cls) return;
+    const asg = (cls.assignments || []).find((a) => a.id === asgId) || (cls.assignments || []).find((a) => a.isActive) || (cls.assignments || [])[0];
+    if (!asg) return;
+    const msg = buildZaloAssignmentMessage(cls, asg);
+    copyTextToClipboard(msg, btnEl, "✅ Đã chép Tin nhắn Zalo!", "Sao chép Tin nhắn mẫu dán vào nhóm Zalo lớp:");
+  };
+
+  window.toggleZaloAssignmentQR = function (clsId, asgId) {
+    const wrap = document.getElementById("fc-zalo-qr-wrap");
+    const box = document.getElementById("fc-zalo-qr-canvas");
+    if (!wrap || !box) return;
+    const willOpen = wrap.classList.contains("hidden");
+    wrap.classList.toggle("hidden");
+    if (!willOpen) return;
+
+    const db = loadDb();
+    const cls = db.classes.find((c) => c.id === clsId);
+    if (!cls) return;
+    const asg = (cls.assignments || []).find((a) => a.id === asgId) || (cls.assignments || []).find((a) => a.isActive);
+    if (!asg) return;
+    const url = buildZaloAssignmentLink(cls, asg);
+    box.innerHTML = "";
+    if (typeof window.QRCode === "function") {
+      try {
+        new window.QRCode(box, {
+          text: url,
+          width: 184,
+          height: 184,
+          colorDark: "#0c4a6e",
+          colorLight: "#ffffff",
+          correctLevel: window.QRCode.CorrectLevel ? window.QRCode.CorrectLevel.L : 1
+        });
+      } catch (e) {
+        // Nếu URL kèm danh sách quá dài với QR, tự rút gọn không kèm roster riêng cho ảnh QR
+        const shortUrl = `${getShareBaseUrl()}?giao=${toBase64Url(
+          JSON.stringify({
+            v: 1,
+            c: cls.name,
+            g: String(cls.grade || "12"),
+            sc: cls.school || "THPT Kỳ Anh",
+            l: asg.lessonId,
+            lt: asg.lessonTitle,
+            d: asg.dueDate || "Trước giờ lên lớp",
+            n: asg.note || "",
+            a: asg.id
+          })
+        )}`;
+        new window.QRCode(box, {
+          text: shortUrl,
+          width: 184,
+          height: 184,
+          colorDark: "#0c4a6e",
+          colorLight: "#ffffff",
+          correctLevel: window.QRCode.CorrectLevel ? window.QRCode.CorrectLevel.L : 1
+        });
+      }
+    } else {
+      box.innerHTML = `<div class="p-3 text-xs text-rose-700 font-bold">Chưa tải thư viện QRCode. Thầy/Cô có thể dùng nút Sao chép Link Zalo.</div>`;
+    }
+  };
+
+  window.downloadZaloAssignmentQR = function (clsName) {
+    const box = document.getElementById("fc-zalo-qr-canvas");
+    if (!box) return;
+    const srcCanvas = box.querySelector("canvas");
+    const srcImg = box.querySelector("img");
+    const saveFromDrawable = (drawable) => {
+      const out = document.createElement("canvas");
+      out.width = 360;
+      out.height = 420;
+      const ctx = out.getContext("2d");
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, out.width, out.height);
+      ctx.drawImage(drawable, 40, 24, 280, 280);
+      ctx.fillStyle = "#0c4a6e";
+      ctx.font = "bold 18px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(`LỚP HỌC ĐẢO NGƯỢC - ${clsName}`, 180, 342);
+      ctx.fillStyle = "#334155";
+      ctx.font = "14px sans-serif";
+      ctx.fillText("Quét mã QR để vào học bài được giao", 180, 372);
+      const a = document.createElement("a");
+      a.download = `QR_GiaoBai_Lop_${clsName}.png`;
+      a.href = out.toDataURL("image/png");
+      a.click();
+    };
+    if (srcCanvas) saveFromDrawable(srcCanvas);
+    else if (srcImg && srcImg.src) {
+      const img = new Image();
+      img.onload = () => saveFromDrawable(img);
+      img.src = srcImg.src;
+    }
   };
 
   window.setActiveAssignment = function (clsId, asgId) {
@@ -1470,6 +1836,301 @@
     `;
     form.insertBefore(box, form.firstChild);
   }
+
+  // =========================================================================
+  // LUỒNG HỌC SINH MỞ LINK GIAO BÀI TỪ ZALO (?giao=...) -> CHECK-IN 1 CHẠM
+  // =========================================================================
+  let pendingZaloAssignment = null;
+
+  function syncIncomingAssignmentToLocalDb(info) {
+    const db = loadDb();
+    let cls = db.classes.find((c) => c.name.toLowerCase() === info.className.toLowerCase());
+    if (!cls) {
+      cls = {
+        id: "cls_" + Date.now(),
+        name: info.className,
+        grade: info.grade,
+        school: info.school,
+        createdAt: new Date().toISOString(),
+        students: [],
+        assignments: [],
+        submissions: []
+      };
+      db.classes.unshift(cls);
+    } else {
+      cls.grade = info.grade || cls.grade;
+      cls.school = info.school || cls.school;
+    }
+
+    // Đồng bộ danh sách học sinh từ link của Thầy/Cô (không làm mất dữ liệu bài nộp cục bộ)
+    if (info.roster && info.roster.length > 0) {
+      const existingById = new Map((cls.students || []).map((s) => [s.id.toUpperCase(), s]));
+      info.roster.forEach((st) => {
+        const key = st.id.toUpperCase();
+        if (!existingById.has(key)) {
+          cls.students.push({ id: st.id, name: st.name, note: "", createdAt: new Date().toISOString() });
+          existingById.set(key, st);
+        } else if (st.name) {
+          existingById.get(key).name = st.name;
+        }
+      });
+    }
+
+    (cls.assignments || []).forEach((a) => (a.isActive = false));
+    const existingAsg = (cls.assignments || []).find((a) => a.lessonId === info.lessonId);
+    if (existingAsg) {
+      existingAsg.lessonTitle = info.lessonTitle;
+      existingAsg.dueDate = info.dueDate;
+      existingAsg.note = info.note;
+      existingAsg.isActive = true;
+    } else {
+      cls.assignments.unshift({
+        id: info.assignmentId,
+        lessonId: info.lessonId,
+        lessonTitle: info.lessonTitle,
+        grade: info.grade,
+        dueDate: info.dueDate,
+        note: info.note,
+        assignedAt: new Date().toISOString(),
+        isActive: true
+      });
+    }
+    saveDb(db);
+    return cls;
+  }
+
+  function renderZaloRosterRows(roster, selectedId, filterText) {
+    const q = stripDiacritics((filterText || "").trim());
+    const filtered = (roster || []).filter((st) => {
+      if (!q) return true;
+      return stripDiacritics(`${st.id} ${st.name}`).includes(q);
+    });
+    if (filtered.length === 0) {
+      return `<div class="p-3 text-center text-xs text-slate-500">Không tìm thấy tên trùng khớp. Em có thể nhập trực tiếp Họ tên bên dưới.</div>`;
+    }
+    return filtered
+      .map((st) => {
+        const isSel = selectedId && st.id.toUpperCase() === selectedId.toUpperCase();
+        return `
+          <button type="button" onclick="window.pickZaloRosterStudent('${esc(st.id).replace(/'/g, "\\'")}', '${esc(st.name).replace(/'/g, "\\'")}')"
+            class="w-full text-left px-3 py-2 rounded-xl border-2 transition flex items-center justify-between gap-2 cursor-pointer ${
+              isSel
+                ? "border-emerald-500 bg-emerald-50 text-emerald-950 font-black shadow-xs"
+                : "border-slate-200 bg-white hover:border-sky-400 hover:bg-sky-50/50 text-slate-800 font-semibold"
+            }">
+            <div class="flex items-center gap-2 min-w-0">
+              <span class="px-2 py-0.5 rounded-md font-mono text-xs font-black shrink-0 ${isSel ? "bg-emerald-600 text-white" : "bg-indigo-100 text-indigo-900"}">${esc(st.id)}</span>
+              <span class="text-sm truncate">${esc(st.name)}</span>
+            </div>
+            <span class="text-xs shrink-0 ${isSel ? "text-emerald-700 font-black" : "text-slate-400"}">${isSel ? "✓ Đã chọn" : "Chọn"}</span>
+          </button>
+        `;
+      })
+      .join("");
+  }
+
+  window.filterZaloRosterList = function () {
+    if (!pendingZaloAssignment) return;
+    const inp = document.getElementById("zalo-stu-filter");
+    const listBox = document.getElementById("zalo-roster-list");
+    const curId = document.getElementById("zalo-stu-id")?.value || "";
+    if (listBox) {
+      listBox.innerHTML = renderZaloRosterRows(pendingZaloAssignment.roster, curId, inp ? inp.value : "");
+    }
+  };
+
+  window.pickZaloRosterStudent = function (stuId, stuName) {
+    const idInp = document.getElementById("zalo-stu-id");
+    const nameInp = document.getElementById("zalo-stu-name");
+    if (idInp) idInp.value = stuId;
+    if (nameInp) nameInp.value = stuName;
+    window.filterZaloRosterList();
+  };
+
+  window.confirmZaloAssignmentCheckin = function () {
+    if (!pendingZaloAssignment) return;
+    const info = pendingZaloAssignment;
+    const stuId = (document.getElementById("zalo-stu-id")?.value || "").trim().toUpperCase();
+    const stuName = (document.getElementById("zalo-stu-name")?.value || "").trim();
+    if (!stuName) {
+      alert("Em hãy chọn tên mình trong danh sách hoặc nhập Họ và tên để bắt đầu học nhé!");
+      document.getElementById("zalo-stu-name")?.focus();
+      return;
+    }
+
+    const finalId = stuId || `${info.className.toUpperCase()}-HS`;
+    // Đảm bảo HS mới tự nhập cũng có trong danh sách lớp cục bộ
+    const db = loadDb();
+    const cls = db.classes.find((c) => c.name.toLowerCase() === info.className.toLowerCase());
+    if (cls && !(cls.students || []).some((s) => s.id.toUpperCase() === finalId)) {
+      cls.students.push({ id: finalId, name: stuName, note: "Vào qua link Zalo", createdAt: new Date().toISOString() });
+      saveDb(db);
+    }
+
+    localStorage.setItem("auth_verified", "true");
+    localStorage.setItem("THUAN_AUTH_MODE", "vip");
+    localStorage.setItem("THUAN_AUTH_VALUE", "HOANGGIA2026");
+    localStorage.setItem("student_name", stuName);
+    localStorage.setItem("STUDENT_NAME", stuName);
+    localStorage.setItem("student_school", info.school);
+    localStorage.setItem("STUDENT_SCHOOL", info.school);
+    localStorage.setItem("student_class", info.className);
+    localStorage.setItem("STUDENT_CLASS", info.className);
+    localStorage.setItem("STUDENT_UNIQUE_ID", finalId);
+    localStorage.setItem("student_info_registered", "true");
+
+    const b = window.__APP_BRIDGE__ || {};
+    const sInfo = b.getStudentInfo ? b.getStudentInfo() : window.studentInfo;
+    if (sInfo) {
+      sInfo.name = stuName;
+      sInfo.school = info.school;
+      sInfo.class = info.className;
+      sInfo.grade = `Lớp ${info.grade}`;
+      sInfo.lesson = info.lessonTitle;
+      sInfo.studentId = finalId;
+    }
+    if (b.updateStudentDisplayInfo) b.updateStudentDisplayInfo();
+    if (b.updateAuthUIBadge) b.updateAuthUIBadge();
+
+    const checkinModal = document.getElementById("modal-zalo-checkin");
+    if (checkinModal) {
+      checkinModal.classList.add("hidden");
+      checkinModal.classList.remove("flex");
+      checkinModal.style.display = "none";
+    }
+    if (typeof window.closeAuthGatekeeperModal === "function") window.closeAuthGatekeeperModal();
+    if (typeof window.closeStudentInfoModal === "function") window.closeStudentInfoModal();
+    const modalSetup = document.getElementById("modal-setup");
+    if (modalSetup) {
+      modalSetup.classList.add("hidden");
+      modalSetup.style.display = "none";
+    }
+    document.body.classList.remove("overflow-hidden");
+
+    // Xóa tham số ?giao=... trên thanh địa chỉ sau khi đã nạp xong để tải lại trang không hiện lại hộp thoại
+    try {
+      if (window.history && window.history.replaceState) {
+        const cleanUrl = window.location.origin + window.location.pathname;
+        window.history.replaceState({}, document.title, cleanUrl);
+      }
+    } catch (e) {}
+
+    // Mở thẳng bài học được giao ở Mục 1 trong Focus Mode
+    if (typeof window.selectSgkLesson === "function") {
+      window.selectSgkLesson(info.lessonTitle, String(info.grade));
+    }
+  };
+
+  window.handleIncomingZaloAssignmentLink = function () {
+    let rawParam = "";
+    try {
+      const qs = new URLSearchParams(window.location.search || "");
+      rawParam = qs.get("giao") || "";
+      if (!rawParam && window.location.hash && window.location.hash.includes("giao=")) {
+        const m = window.location.hash.match(/giao=([^&]+)/);
+        if (m) rawParam = m[1];
+      }
+    } catch (e) {
+      return false;
+    }
+    if (!rawParam) return false;
+
+    const info = decodeZaloAssignmentParam(rawParam);
+    if (!info) return false;
+
+    // Bỏ qua rào API Key cho học sinh vào từ link giao bài của Thầy/Cô
+    localStorage.setItem("auth_verified", "true");
+    localStorage.setItem("THUAN_AUTH_MODE", "vip");
+    localStorage.setItem("THUAN_AUTH_VALUE", "HOANGGIA2026");
+
+    const syncedCls = syncIncomingAssignmentToLocalDb(info);
+    // Dùng danh sách HS đã đồng bộ (ưu tiên từ link + lớp cục bộ)
+    info.roster = syncedCls && syncedCls.students && syncedCls.students.length > 0 ? syncedCls.students : info.roster;
+    pendingZaloAssignment = info;
+
+    if (typeof window.closeAuthGatekeeperModal === "function") window.closeAuthGatekeeperModal();
+    if (typeof window.closeStudentInfoModal === "function") window.closeStudentInfoModal();
+
+    // Tự động chọn sẵn nếu máy HS đã từng lưu mã định danh thuộc lớp này
+    const savedId = (localStorage.getItem("STUDENT_UNIQUE_ID") || "").trim().toUpperCase();
+    const savedName = (localStorage.getItem("student_name") || localStorage.getItem("STUDENT_NAME") || "").trim();
+    const matchedStu = savedId ? (info.roster || []).find((s) => s.id.toUpperCase() === savedId) : null;
+    const initId = matchedStu ? matchedStu.id : savedId;
+    const initName = matchedStu ? matchedStu.name : savedName;
+
+    let modal = document.getElementById("modal-zalo-checkin");
+    if (!modal) {
+      modal = document.createElement("div");
+      modal.id = "modal-zalo-checkin";
+      modal.className = "fixed inset-0 z-[100080] flex items-center justify-center bg-slate-950/80 backdrop-blur-md p-3 sm:p-5 font-serif";
+      document.body.appendChild(modal);
+    }
+    modal.style.zIndex = "100080";
+    modal.style.display = "flex";
+    modal.classList.remove("hidden");
+    modal.classList.add("flex");
+    document.body.classList.add("overflow-hidden");
+
+    const hasRoster = info.roster && info.roster.length > 0;
+    modal.innerHTML = `
+      <div class="bg-white rounded-3xl shadow-2xl border-2 border-sky-400 max-w-xl w-full max-h-[92vh] flex flex-col overflow-hidden">
+        <div class="bg-gradient-to-r from-sky-700 via-indigo-800 to-indigo-950 text-white p-4 sm:p-5 shrink-0">
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[11px] font-black uppercase">LỚP HỌC ĐẢO NGƯỢC • LỚP ${esc(info.className)}</span>
+            <span class="text-xs text-sky-200 font-semibold">${esc(info.school)} • Toán ${esc(info.grade)} KNTT</span>
+          </div>
+          <h3 class="text-base sm:text-xl font-black mt-1.5 leading-snug">📚 ${esc(info.lessonTitle)}</h3>
+          <div class="mt-2 p-2.5 rounded-xl bg-white/10 border border-white/20 text-xs space-y-1">
+            <div>⏰ <strong>Hạn hoàn thành:</strong> ${esc(info.dueDate)}</div>
+            ${info.note ? `<div>📝 <strong>Dặn dò của Thầy/Cô:</strong> ${esc(info.note)}</div>` : ""}
+          </div>
+        </div>
+
+        <div class="p-4 sm:p-5 overflow-y-auto space-y-3.5 flex-1 bg-slate-50">
+          ${
+            hasRoster
+              ? `
+            <div class="space-y-2">
+              <label class="block text-xs sm:text-sm font-black text-indigo-950">
+                1. Chạm chọn đúng tên của em trong danh sách Lớp ${esc(info.className)} (${info.roster.length} HS):
+              </label>
+              <input type="text" id="zalo-stu-filter" oninput="window.filterZaloRosterList()" placeholder="🔍 Gõ nhanh tên hoặc số thứ tự (vd: Minh Anh hoặc 01)..."
+                class="w-full px-3 py-2 rounded-xl border border-indigo-300 bg-white text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-sky-500" />
+              <div id="zalo-roster-list" class="max-h-48 overflow-y-auto space-y-1.5 pr-1">
+                ${renderZaloRosterRows(info.roster, initId, "")}
+              </div>
+            </div>
+          `
+              : ""
+          }
+
+          <div class="bg-white p-3.5 rounded-2xl border border-slate-200 space-y-2">
+            <div class="text-xs font-black text-slate-700">${hasRoster ? "2. Xác nhận thông tin học sinh (tự điền khi em chọn tên ở trên):" : "Nhập Mã định danh và Họ tên của em:"}</div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div>
+                <label class="block text-[11px] font-bold text-slate-500 mb-0.5">Mã định danh:</label>
+                <input type="text" id="zalo-stu-id" value="${esc(initId)}" placeholder="${esc(info.className)}-01"
+                  class="w-full px-3 py-2 rounded-xl border border-slate-300 font-mono font-bold text-xs uppercase bg-slate-50" />
+              </div>
+              <div class="sm:col-span-2">
+                <label class="block text-[11px] font-bold text-slate-500 mb-0.5">Họ và tên học sinh (*):</label>
+                <input type="text" id="zalo-stu-name" value="${esc(initName)}" placeholder="Nhập đầy đủ Họ và tên"
+                  class="w-full px-3 py-2 rounded-xl border border-indigo-300 font-bold text-sm bg-white" />
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="p-4 bg-white border-t border-slate-200 shrink-0">
+          <button type="button" onclick="window.confirmZaloAssignmentCheckin()"
+            class="w-full py-3 px-4 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-black text-sm sm:text-base shadow-lg cursor-pointer transition active:scale-95">
+            🚀 Bắt đầu học bài được giao ngay
+          </button>
+        </div>
+      </div>
+    `;
+    return true;
+  };
 
   window.initFlippedClassroom = function () {
     loadDb();
