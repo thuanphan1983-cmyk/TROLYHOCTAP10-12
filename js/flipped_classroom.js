@@ -49,11 +49,77 @@
   // TẠO & GIẢI MÃ LINK GIAO BÀI LỚP HỌC ĐẢO NGƯỢC (GỬI QUA ZALO NHÓM LỚP)
   // =========================================================================
   const CANONICAL_APP_URL = "https://trolyhoctaptoan10-12.vercel.app/";
+  const PERIOD_LABELS = {
+    gk1: "Giữa Học Kỳ 1",
+    ck1: "Cuối Học Kỳ 1",
+    gk2: "Giữa Học Kỳ 2",
+    ck2: "Cuối Học Kỳ 2"
+  };
+  let assignFormType = "lesson"; // 'lesson' | 'practice_exam' | 'periodic_exam'
+  let assignPeriodicPeriod = "gk1";
   let selectedShareAsgId = null;
   let inspectedAsgId = null;
   let asgStudentFilter = "all"; // 'all' | 'done' | 'missing'
   let expandedStudentKey = null;
   let justAssignedBannerMsg = "";
+
+  function getAssignmentType(asg) {
+    if (!asg) return "lesson";
+    if (asg.type) return asg.type;
+    const lid = String(asg.lessonId || "");
+    if (lid.startsWith("periodic:")) return "periodic_exam";
+    if (lid.startsWith("pexam:")) return "practice_exam";
+    return "lesson";
+  }
+
+  function isExamAssignment(asg) {
+    const t = getAssignmentType(asg);
+    return t === "practice_exam" || t === "periodic_exam";
+  }
+
+  function assignmentHasEssay(asg) {
+    if (!asg) return false;
+    if (asg.hasEssay !== undefined) return Boolean(asg.hasEssay);
+    if (getAssignmentType(asg) === "periodic_exam") {
+      const g = String(asg.grade || (String(asg.lessonId || "").split(":")[1] || "12")).replace(/[^0-9]/g, "");
+      return g === "10" || g === "11";
+    }
+    return false;
+  }
+
+  function getAssignmentTypeMeta(asg) {
+    const t = getAssignmentType(asg);
+    if (t === "periodic_exam") {
+      const hasEs = assignmentHasEssay(asg);
+      return {
+        badge: hasEs ? "🏆 ĐỀ ĐỊNH KỲ (4 PHẦN • CÓ TỰ LUẬN)" : "🏆 ĐỀ ĐỊNH KỲ (3 PHẦN)",
+        shortBadge: "🏆 ĐỀ ĐỊNH KỲ",
+        cls: "bg-purple-100 text-purple-900 border-purple-300",
+        actionLabel: "Mở đề thi"
+      };
+    }
+    if (t === "practice_exam") {
+      return {
+        badge: "📝 ĐỀ ÔN TẬP BÀI HỌC (3 PHẦN)",
+        shortBadge: "📝 ĐỀ ÔN TẬP",
+        cls: "bg-emerald-100 text-emerald-900 border-emerald-300",
+        actionLabel: "Mở đề ôn tập"
+      };
+    }
+    return {
+      badge: "📖 BÀI HỌC SGK",
+      shortBadge: "📖 BÀI HỌC SGK",
+      cls: "bg-indigo-100 text-indigo-900 border-indigo-300",
+      actionLabel: "Mở bài học"
+    };
+  }
+
+  function getPeriodicExamsForGrade(grade, periodKey) {
+    const g = String(grade || "12").replace(/[^0-9]/g, "") || "12";
+    const db = window.PERIODIC_EXAMS_DB || {};
+    const gradeObj = db[g] || {};
+    return gradeObj[periodKey] || [];
+  }
 
   function toIsoDate(d) {
     const dt = d instanceof Date ? d : new Date();
@@ -167,7 +233,9 @@
     });
 
     const corePayload = {
-      v: 1,
+      v: 2,
+      tp: getAssignmentType(asg),
+      he: assignmentHasEssay(asg) ? 1 : 0,
       c: cls.name,
       g: String(cls.grade || "12"),
       sc: cls.school || "THPT Kỳ Anh",
@@ -211,6 +279,8 @@
             .filter(Boolean)
         : [];
       return {
+        type: String(data.tp || (String(data.l).startsWith("periodic:") ? "periodic_exam" : String(data.l).startsWith("pexam:") ? "practice_exam" : "lesson")),
+        hasEssay: Boolean(data.he),
         className: String(data.c),
         grade: String(data.g || "12"),
         school: String(data.sc || "THPT Kỳ Anh"),
@@ -233,17 +303,29 @@
   function buildZaloAssignmentMessage(cls, asg) {
     const link = buildZaloAssignmentLink(cls, asg);
     const schedule = formatAssignmentSchedule(asg);
+    const tType = getAssignmentType(asg);
+    const hasEs = assignmentHasEssay(asg);
+    const typeDesc =
+      tType === "periodic_exam"
+        ? `Đề thi Định kỳ Toán ${cls.grade} KNTT (${hasEs ? "4 phần: Trắc nghiệm, Đúng/Sai, Trả lời ngắn & Tự luận chấm tự động" : "3 phần chuẩn Bộ GD&ĐT"})`
+        : tType === "practice_exam"
+        ? `Đề ôn tập sau bài học Toán ${cls.grade} KNTT (3 phần: 12 TN + 4 Đ/S + 6 TLN)`
+        : `Bài tự học trước giờ lên lớp (Toán ${cls.grade} - KNTT)`;
+    const actionVerb = isExamAssignment(asg) ? "làm đề và nộp bài chấm điểm tự động" : "vào học ngay";
+    const doneHint = isExamAssignment(asg)
+      ? `📌 Làm xong bấm "Nộp Bài Thi" để web tự chấm điểm toàn đề (gồm cả phần Tự luận nếu có), rồi bấm "Sao chép Mã Nộp Bài" gửi lại cho Thầy/Cô nhé!`
+      : `📌 Học xong nhớ bấm "Sao chép Mã Nộp Bài" trên Phiếu đánh giá để gửi lại cho Thầy/Cô nhé!`;
     const lines = [
       `📚 [LỚP HỌC ĐẢO NGƯỢC - LỚP ${cls.name}]`,
-      `Thầy/Cô giao bài tự học trước giờ lên lớp (Toán ${cls.grade} - KNTT):`,
-      `• Bài học: ${asg.lessonTitle}`,
+      `Thầy/Cô giao ${typeDesc}:`,
+      `• Nội dung: ${asg.lessonTitle}`,
       `• Thời gian thực hiện: ${schedule}`
     ];
     if (asg.note) lines.push(`• Dặn dò: ${asg.note}`);
     lines.push(
-      `👉 Các em bấm vào link bên dưới, chọn đúng tên / mã định danh của mình để vào học ngay:`,
+      `👉 Các em bấm vào link bên dưới, chọn đúng tên / mã định danh của mình để ${actionVerb}:`,
       link,
-      `📌 Học xong nhớ bấm "Sao chép Mã Nộp Bài" trên Phiếu đánh giá để gửi lại cho Thầy/Cô nhé!`
+      doneHint
     );
     return lines.join("\n");
   }
@@ -273,25 +355,27 @@
     const summary = getAssignmentProgressSummary(cls, asg);
     const schedule = formatAssignmentSchedule(asg);
     const link = buildZaloAssignmentLink(cls, asg);
+    const isEx = isExamAssignment(asg);
+    const taskNoun = isEx ? "đề kiểm tra / ôn tập" : "bài tự học";
 
     if (summary.missingCount === 0) {
       return [
         `🎉 [KHEN NGỢI LỚP ${cls.name} — HOÀN THÀNH 100%]`,
-        `Bài giao: ${asg.lessonTitle}`,
+        `Nội dung giao: ${asg.lessonTitle}`,
         `Thời gian: ${schedule}`,
-        `👏 Tuyệt vời! Cả ${summary.doneCount}/${summary.totalCount} học sinh của lớp đã hoàn thành đầy đủ bài tự học trước giờ lên lớp (Điểm TB: ${(summary.rpt.avgFinalPercent / 10).toFixed(2)}/10). Hẹn gặp cả lớp trên lớp học nhé!`
+        `👏 Tuyệt vời! Cả ${summary.doneCount}/${summary.totalCount} học sinh của lớp đã hoàn thành đầy đủ ${taskNoun} (Điểm TB: ${(summary.rpt.avgFinalPercent / 10).toFixed(2)}/10). Hẹn gặp cả lớp trên lớp học nhé!`
       ].join("\n");
     }
 
     const missingLines = summary.missingStudents.map((st, idx) => `${idx + 1}. ${st.name} (Mã: ${st.id})`);
     return [
-      `⏰ [NHẮC NHỞ HỌC BÀI - LỚP ${cls.name}]`,
-      `• Bài giao: ${asg.lessonTitle}`,
+      `⏰ [NHẮC NHỞ ${isEx ? "LÀM ĐỀ" : "HỌC BÀI"} - LỚP ${cls.name}]`,
+      `• Nội dung giao: ${asg.lessonTitle}`,
       `• Thời gian: ${schedule}`,
       `• Tiến độ hiện tại: ${summary.doneCount}/${summary.totalCount} bạn đã hoàn thành (${summary.completionRate}%).`,
-      `⚠️ Còn ${summary.missingCount} bạn sau CHƯA HỌC bài:`,
+      `⚠️ Còn ${summary.missingCount} bạn sau ${isEx ? "CHƯA LÀM ĐỀ" : "CHƯA HỌC BÀI"}:`,
       ...missingLines,
-      `👉 Các em có tên trên khẩn trương bấm vào link dưới đây để học và nộp Mã kết quả đúng hạn nhé:`,
+      `👉 Các em có tên trên khẩn trương bấm vào link dưới đây để ${isEx ? "làm đề" : "học"} và nộp Mã kết quả đúng hạn nhé:`,
       link
     ].join("\n");
   }
@@ -609,6 +693,7 @@
     const lessonId = record.lessonId || (record.evaluationData && record.evaluationData.lessonId) || "";
     const subObj = {
       id: record.id || "sub_" + Date.now(),
+      submissionType: record.submissionType || (record.partScores ? "exam" : "lesson"),
       studentId: stuMatch.id,
       name: stuMatch.name,
       class: cls.name,
@@ -619,8 +704,9 @@
       finalScore10: record.finalScore10 || 0,
       overallPercent: record.overallPercent || 0,
       rank: record.rank || "KHÔNG ĐẠT",
+      partScores: record.partScores || null,
       durationSeconds: record.durationSeconds || 0,
-      durationFormatted: record.durationFormatted || "0 giây",
+      durationFormatted: record.durationFormatted || (record.durationSeconds ? `${Math.round(record.durationSeconds / 60)} phút` : "—"),
       interactions: record.interactions || {},
       itemResults: record.itemResults || [],
       timestamp: record.timestamp || new Date().toISOString()
@@ -1119,24 +1205,147 @@
     `;
   }
 
-  function renderStudentInlineDetailRow(st, sub) {
+  function renderStudentInlineDetailRow(cls, asg, st, sub, colSpan) {
+    const span = colSpan || 9;
+    const isExam = isExamAssignment(asg) || (sub && (sub.submissionType === "practice_exam" || sub.submissionType === "periodic_exam" || sub.partScores));
     if (!sub) {
       return `
         <tr class="bg-rose-50/50 border-b border-rose-200">
-          <td colspan="9" class="p-3.5 text-xs text-rose-900">
-            <strong>${esc(st.name)} (${esc(st.id)})</strong> hiện <strong>chưa hoàn thành</strong> bài học này. Thầy/Cô có thể bấm <em>"Chép Tin nhắn nhắc Zalo"</em> ở trên để nhắc em vào học.
+          <td colspan="${span}" class="p-3.5 text-xs text-rose-900">
+            <strong>${esc(st.name)} (${esc(st.id)})</strong> hiện <strong>chưa hoàn thành</strong> ${isExam ? "đề này" : "bài học này"}. Thầy/Cô có thể bấm <em>"Chép Tin nhắn nhắc Zalo"</em> ở trên để nhắc em vào làm.
           </td>
         </tr>
       `;
     }
 
+    const durStr = sub.durationFormatted || (sub.durationSeconds ? `${Math.round(sub.durationSeconds / 60)} phút` : "—");
+    const submittedAt = sub.timestamp ? new Date(sub.timestamp).toLocaleString("vi-VN") : "—";
+    const items = Array.isArray(sub.itemResults) ? sub.itemResults : [];
+
+    // ===== TRƯỜNG HỢP 1: CHI TIẾT BÀI THI ĐỀ ÔN TẬP / ĐỀ ĐỊNH KỲ (3 HOẶC 4 PHẦN + CHẤM TỰ LUẬN) =====
+    if (isExam) {
+      const ps = sub.partScores || { mcq: 0, maxMcq: 3, tf: 0, maxTf: 4, sa: 0, maxSa: 3, essay: 0, maxEssay: 0, hasEssay: false };
+      const hasEssay = Boolean(ps.hasEssay || items.some((x) => x.part === 4));
+      const p1Items = items.filter((x) => x.part === 1);
+      const p2Items = items.filter((x) => x.part === 2);
+      const p3Items = items.filter((x) => x.part === 3);
+      const p4Items = items.filter((x) => x.part === 4);
+
+      const renderObjItem = (it, idx) => `
+        <div class="p-2 rounded-xl border ${it.isCorrect ? "bg-emerald-50/50 border-emerald-200" : "bg-rose-50/70 border-rose-200"} text-xs space-y-0.5">
+          <div class="flex items-center justify-between gap-1.5 flex-wrap">
+            <span class="px-1.5 py-0.5 rounded font-black text-[10px] ${it.isCorrect ? "bg-emerald-600 text-white" : "bg-rose-600 text-white"}">${it.isCorrect ? "✓ ĐÚNG" : "✕ SAI"}</span>
+            <span class="text-[11px] font-bold text-slate-600">HS: <strong class="${it.isCorrect ? "text-emerald-800" : "text-rose-700"}">${esc(it.studentAnswer || "—")}</strong>${it.correctAnswer ? ` • ĐA: <strong class="text-indigo-900">${esc(it.correctAnswer)}</strong>` : ""}</span>
+          </div>
+          <div class="text-slate-900 font-medium prose-math"><strong>Câu ${idx + 1}:</strong> ${formatRichMathText(String(it.question || "").replace(/^\*\*Câu\s*\d+:\*\*\s*/i, ""))}</div>
+        </div>
+      `;
+
+      const essayRowsHtml = p4Items
+        .map((it, idx) => {
+          const eKey = String(it.essayId !== undefined ? it.essayId : it.questionId || idx);
+          const maxSc = Number(it.maxScore || 1.0);
+          const curSc = Number(it.earnedScore || 0);
+          return `
+            <div class="p-3 rounded-2xl border-2 border-purple-200 bg-purple-50/40 space-y-2 text-xs">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <span class="px-2 py-0.5 rounded-lg bg-purple-700 text-white font-black text-[11px]">Bài Tự luận ${idx + 1}</span>
+                  <span class="font-black text-purple-950">Điểm hiện tại: ${curSc.toFixed(2)} / ${maxSc.toFixed(2)} đ</span>
+                </div>
+                <div class="flex items-center gap-1.5 bg-white px-2 py-1 rounded-xl border border-purple-300">
+                  <span class="font-bold text-slate-600 text-[11px]">👨‍🏫 GV điều chỉnh điểm:</span>
+                  <input type="number" step="0.25" min="0" max="${maxSc}" value="${curSc.toFixed(2)}"
+                    class="fc-essay-override-inp w-16 px-1.5 py-0.5 rounded-lg border border-purple-300 font-black text-center text-purple-950 bg-purple-50/40" />
+                  <button type="button" onclick="window.overrideStudentEssayScore('${cls.id}', '${sub.id}', '${esc(eKey).replace(/'/g, "\\'")}', this)"
+                    class="px-2.5 py-1 rounded-lg bg-purple-700 hover:bg-purple-800 text-white font-black text-[11px] cursor-pointer">
+                    💾 Lưu
+                  </button>
+                </div>
+              </div>
+              <div class="font-bold text-slate-900 prose-math">${formatRichMathText(it.question || "")}</div>
+              <div class="p-2.5 rounded-xl bg-white border border-slate-200 space-y-1">
+                <div class="font-black text-slate-600 text-[11px]">✍️ Bài làm của học sinh:</div>
+                <div class="whitespace-pre-wrap text-slate-900 font-medium">${esc(it.studentAnswer || "(Bỏ trống)")}</div>
+              </div>
+              <div class="p-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-950">
+                <strong>🎯 Nhận xét chấm tự động / GV:</strong> ${esc(it.essayFeedback || "Chưa có nhận xét.")}
+              </div>
+            </div>
+          `;
+        })
+        .join("");
+
+      return `
+        <tr class="bg-indigo-50/40 border-b-2 border-indigo-200">
+          <td colspan="${span}" class="p-3.5 sm:p-4 space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2 border-b border-indigo-200 pb-2">
+              <div class="text-xs sm:text-sm font-black text-indigo-950">
+                🔎 CHI TIẾT BÀI LÀM ĐỀ THI CỦA EM: ${esc(st.name)} (${esc(st.id)})
+              </div>
+              <span class="text-[11px] text-slate-600">Nộp bài lúc: <strong>${esc(submittedAt)}</strong> • Thời gian: <strong>${esc(durStr)}</strong></span>
+            </div>
+
+            <div class="grid grid-cols-2 ${hasEssay ? "sm:grid-cols-5" : "sm:grid-cols-4"} gap-2 text-xs text-center">
+              <div class="p-2.5 rounded-xl bg-white border border-emerald-200">
+                <div class="text-slate-500 font-bold">Phần I (TN)</div>
+                <div class="font-black text-emerald-700 text-sm mt-0.5">${Number(ps.mcq || 0).toFixed(2)} / ${Number(ps.maxMcq || 3).toFixed(1)}đ</div>
+              </div>
+              <div class="p-2.5 rounded-xl bg-white border border-amber-200">
+                <div class="text-slate-500 font-bold">Phần II (Đ/S)</div>
+                <div class="font-black text-amber-700 text-sm mt-0.5">${Number(ps.tf || 0).toFixed(2)} / ${Number(ps.maxTf || 4).toFixed(1)}đ</div>
+              </div>
+              <div class="p-2.5 rounded-xl bg-white border border-cyan-200">
+                <div class="text-slate-500 font-bold">Phần III (TLN)</div>
+                <div class="font-black text-cyan-700 text-sm mt-0.5">${Number(ps.sa || 0).toFixed(2)} / ${Number(ps.maxSa || 3).toFixed(1)}đ</div>
+              </div>
+              ${
+                hasEssay
+                  ? `<div class="p-2.5 rounded-xl bg-purple-50 border border-purple-300">
+                      <div class="text-purple-700 font-bold">Phần IV (Tự luận)</div>
+                      <div class="font-black text-purple-900 text-sm mt-0.5">${Number(ps.essay || 0).toFixed(2)} / ${Number(ps.maxEssay || 3).toFixed(1)}đ</div>
+                    </div>`
+                  : ""
+              }
+              <div class="p-2.5 rounded-xl bg-indigo-50 border border-indigo-300">
+                <div class="text-indigo-700 font-bold">TỔNG ĐIỂM</div>
+                <div class="font-black text-indigo-950 text-sm mt-0.5">${Number(sub.finalScore10 || 0).toFixed(2)} / 10 • ${esc(sub.rank || "—")}</div>
+              </div>
+            </div>
+
+            ${
+              p4Items.length > 0
+                ? `<div class="space-y-2">
+                    <div class="text-xs font-black text-purple-950">✍️ PHẦN IV — BÀI LÀM TỰ LUẬN & CHẤM ĐIỂM (${p4Items.length} bài):</div>
+                    ${essayRowsHtml}
+                  </div>`
+                : ""
+            }
+
+            ${
+              p1Items.length + p2Items.length + p3Items.length > 0
+                ? `<details class="rounded-xl border border-slate-200 bg-white p-2.5">
+                    <summary class="text-xs font-black text-indigo-950 cursor-pointer select-none">
+                      📋 Xem chi tiết các phần Trắc nghiệm / Đúng-Sai / Trả lời ngắn (${p1Items.length + p2Items.length + p3Items.length} mục)
+                    </summary>
+                    <div class="mt-2.5 space-y-3">
+                      ${p1Items.length ? `<div class="space-y-1.5"><div class="text-xs font-black text-emerald-900">Phần I: Trắc nghiệm (${p1Items.filter((x) => x.isCorrect).length}/${p1Items.length} đúng)</div><div class="grid grid-cols-1 md:grid-cols-2 gap-1.5">${p1Items.map(renderObjItem).join("")}</div></div>` : ""}
+                      ${p2Items.length ? `<div class="space-y-1.5"><div class="text-xs font-black text-amber-900">Phần II: Đúng / Sai (${p2Items.filter((x) => x.isCorrect).length}/${p2Items.length} ý đúng)</div><div class="grid grid-cols-1 md:grid-cols-2 gap-1.5">${p2Items.map(renderObjItem).join("")}</div></div>` : ""}
+                      ${p3Items.length ? `<div class="space-y-1.5"><div class="text-xs font-black text-cyan-900">Phần III: Trả lời ngắn (${p3Items.filter((x) => x.isCorrect).length}/${p3Items.length} đúng)</div><div class="grid grid-cols-1 md:grid-cols-2 gap-1.5">${p3Items.map(renderObjItem).join("")}</div></div>` : ""}
+                    </div>
+                  </details>`
+                : ""
+            }
+          </td>
+        </tr>
+      `;
+    }
+
+    // ===== TRƯỜNG HỢP 2: CHI TIẾT BÀI HỌC SGK (90% BÀI LÀM + 10% TƯƠNG TÁC) =====
     const workPts = ((sub.workPercent || 0) * 0.09).toFixed(2);
     const interPts = ((sub.interactionPercent || 0) * 0.01).toFixed(2);
     const interCount = (sub.interactions && sub.interactions.totalInteractions) || 0;
-    const durStr = sub.durationFormatted || (sub.durationSeconds ? `${Math.round(sub.durationSeconds / 60)} phút` : "—");
-    const submittedAt = sub.timestamp ? new Date(sub.timestamp).toLocaleString("vi-VN") : "—";
 
-    const items = Array.isArray(sub.itemResults) ? sub.itemResults : [];
     const secAgg = {};
     items.forEach((it) => {
       const k = it.sectionNumber ? `Mục ${it.sectionNumber}` : "Khác";
@@ -1172,7 +1381,7 @@
 
     return `
       <tr class="bg-indigo-50/40 border-b-2 border-indigo-200">
-        <td colspan="9" class="p-3.5 sm:p-4 space-y-3">
+        <td colspan="${span}" class="p-3.5 sm:p-4 space-y-3">
           <div class="flex flex-wrap items-center justify-between gap-2 border-b border-indigo-200 pb-2">
             <div class="text-xs sm:text-sm font-black text-indigo-950">
               🔎 CHI TIẾT QUÁ TRÌNH HỌC CỦA EM: ${esc(st.name)} (${esc(st.id)})
@@ -1220,6 +1429,10 @@
     const statusObj = getAssignmentTimeStatus(asg);
     const schedule = formatAssignmentSchedule(asg);
     const rpt = summary.rpt;
+    const isExam = isExamAssignment(asg);
+    const typeMeta = getAssignmentTypeMeta(asg);
+    const hasEssay = assignmentHasEssay(asg) || Object.values(rpt.subByStudentId || {}).some((s) => s && s.partScores && s.partScores.hasEssay);
+    const colSpan = isExam ? (hasEssay ? 10 : 9) : 9;
 
     const allRowsData = (cls.students || []).map((st, idx) => ({
       idx: idx + 1,
@@ -1241,6 +1454,7 @@
         const wrongCount = sub && Array.isArray(sub.itemResults) ? sub.itemResults.filter((x) => !x.isCorrect).length : 0;
         const totalItems = sub && Array.isArray(sub.itemResults) ? sub.itemResults.length : 0;
         const durStr = sub ? sub.durationFormatted || (sub.durationSeconds ? `${Math.round(sub.durationSeconds / 60)}p` : "—") : "—";
+        const ps = sub && sub.partScores ? sub.partScores : null;
 
         const rankCls = !sub
           ? "text-slate-400"
@@ -1254,6 +1468,18 @@
           ? "bg-orange-100 text-orange-900"
           : "bg-rose-100 text-rose-900";
 
+        const middleCells = isExam
+          ? `
+            <td class="p-2 text-center font-bold text-emerald-700">${ps ? `${Number(ps.mcq || 0).toFixed(2)}` : "—"}</td>
+            <td class="p-2 text-center font-bold text-amber-700">${ps ? `${Number(ps.tf || 0).toFixed(2)}` : "—"}</td>
+            <td class="p-2 text-center font-bold text-cyan-700">${ps ? `${Number(ps.sa || 0).toFixed(2)}` : "—"}</td>
+            ${hasEssay ? `<td class="p-2 text-center font-black text-purple-800">${ps ? `${Number(ps.essay || 0).toFixed(2)}` : "—"}</td>` : ""}
+          `
+          : `
+            <td class="p-2 text-center font-semibold text-slate-700">${sub ? `${sub.workPercent}%` : "—"}</td>
+            <td class="p-2 text-center font-semibold text-sky-700">${sub ? `${sub.interactionPercent}%` : "—"}</td>
+          `;
+
         return `
           <tr class="border-b border-slate-100 hover:bg-indigo-50/30 transition ${isExpanded ? "bg-indigo-50/50" : ""}">
             <td class="p-2 text-center font-bold text-slate-500">${idx}</td>
@@ -1262,15 +1488,14 @@
             <td class="p-2 text-center">
               ${
                 sub
-                  ? `<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold">✓ Đã học</span>`
-                  : `<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[11px] font-bold">✕ Chưa học</span>`
+                  ? `<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold">✓ ${isExam ? "Đã nộp" : "Đã học"}</span>`
+                  : `<span class="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[11px] font-bold">✕ ${isExam ? "Chưa làm" : "Chưa học"}</span>`
               }
             </td>
-            <td class="p-2 text-center font-semibold text-slate-700">${sub ? `${sub.workPercent}%` : "—"}</td>
-            <td class="p-2 text-center font-semibold text-sky-700">${sub ? `${sub.interactionPercent}%` : "—"}</td>
+            ${middleCells}
             <td class="p-2 text-center font-black text-indigo-950">
               ${sub ? `${Number(sub.finalScore10 || 0).toFixed(2)} đ` : "—"}
-              ${sub && totalItems > 0 ? `<div class="text-[10px] font-semibold ${wrongCount > 0 ? "text-rose-600" : "text-emerald-600"}">Sai ${wrongCount}/${totalItems} câu</div>` : ""}
+              ${sub && totalItems > 0 ? `<div class="text-[10px] font-semibold ${wrongCount > 0 ? "text-rose-600" : "text-emerald-600"}">Sai ${wrongCount}/${totalItems}</div>` : ""}
             </td>
             <td class="p-2 text-center">
               ${sub ? `<span class="px-2 py-0.5 rounded-lg font-black text-[10px] ${rankCls}">${esc(sub.rank)}</span><div class="text-[10px] text-slate-500 mt-0.5">${esc(durStr)}</div>` : `<span class="text-slate-400 text-xs">—</span>`}
@@ -1284,50 +1509,84 @@
                     ? "bg-indigo-100 hover:bg-indigo-200 text-indigo-900"
                     : "bg-slate-100 hover:bg-slate-200 text-slate-600"
                 }">
-                ${isExpanded ? "Thu gọn ▲" : sub ? "🔎 Chi tiết" : "Xem"}
+                ${isExpanded ? "Thu gọn ▲" : sub ? (hasEssay ? "✍️ Xem & Chấm" : "🔎 Chi tiết") : "Xem"}
               </button>
             </td>
           </tr>
-          ${isExpanded ? renderStudentInlineDetailRow(st, sub) : ""}
+          ${isExpanded ? renderStudentInlineDetailRow(cls, asg, st, sub, colSpan) : ""}
         `;
       })
       .join("");
+
+    const tableHeaderCols = isExam
+      ? `
+          <th class="p-2 text-center w-10">STT</th>
+          <th class="p-2 text-center w-24">Mã HS</th>
+          <th class="p-2">Họ và tên</th>
+          <th class="p-2 text-center">Trạng thái</th>
+          <th class="p-2 text-center">P.I (TN)</th>
+          <th class="p-2 text-center">P.II (Đ/S)</th>
+          <th class="p-2 text-center">P.III (TLN)</th>
+          ${hasEssay ? `<th class="p-2 text-center text-purple-900">P.IV (Tự luận)</th>` : ""}
+          <th class="p-2 text-center">Tổng (/10)</th>
+          <th class="p-2 text-center">Xếp loại / TG</th>
+          <th class="p-2 text-center w-28">Chi tiết</th>
+        `
+      : `
+          <th class="p-2 text-center w-10">STT</th>
+          <th class="p-2 text-center w-24">Mã HS</th>
+          <th class="p-2">Họ và tên</th>
+          <th class="p-2 text-center">Trạng thái</th>
+          <th class="p-2 text-center">Bài làm (90%)</th>
+          <th class="p-2 text-center">Tương tác (10%)</th>
+          <th class="p-2 text-center">Tổng điểm</th>
+          <th class="p-2 text-center">Xếp loại / TG</th>
+          <th class="p-2 text-center w-24">Xem chi tiết</th>
+        `;
 
     return `
       <div id="fc-asg-detail-panel" class="bg-white rounded-2xl border-2 border-indigo-300 p-4 sm:p-5 space-y-4 shadow-sm">
         <div class="flex flex-wrap items-start justify-between gap-2 border-b border-slate-200 pb-3">
           <div>
             <div class="flex items-center gap-2 flex-wrap">
+              <span class="px-2.5 py-0.5 rounded-full text-[10px] font-black border ${typeMeta.cls}">${typeMeta.badge}</span>
+              ${hasEssay ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-black bg-purple-100 text-purple-900 border border-purple-300">✍️ Có Tự luận (Chấm tự động + GV duyệt)</span>` : ""}
               <span class="px-2.5 py-0.5 rounded-full text-[10px] font-black border ${statusObj.badgeCls}">${statusObj.label}</span>
               <span class="text-xs font-bold text-slate-600">📅 ${esc(schedule)}</span>
             </div>
-            <h5 class="font-black text-base sm:text-lg text-indigo-950 mt-1">📊 CHI TIẾT HỌC TẬP: ${esc(asg.lessonTitle)}</h5>
+            <h5 class="font-black text-base sm:text-lg text-indigo-950 mt-1">📊 BẢNG ĐIỂM & CHI TIẾT: ${esc(asg.lessonTitle)}</h5>
           </div>
           <div class="flex flex-wrap gap-2 text-xs">
             <div class="px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 font-black">
-              ✅ Đã học: ${summary.doneCount}/${summary.totalCount} HS (${summary.completionRate}%)
+              ✅ ${isExam ? "Đã nộp" : "Đã học"}: ${summary.doneCount}/${summary.totalCount} HS (${summary.completionRate}%)
             </div>
             <div class="px-3 py-1.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 font-black">
-              ⚠️ Chưa học: ${summary.missingCount} HS
+              ⚠️ ${isExam ? "Chưa làm" : "Chưa học"}: ${summary.missingCount} HS
             </div>
             <div class="px-3 py-1.5 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-900 font-black">
-              Điểm TB: ${(rpt.avgFinalPercent / 10).toFixed(2)}/10
+              Điểm TB lớp: ${(rpt.avgFinalPercent / 10).toFixed(2)}/10
             </div>
           </div>
         </div>
 
-        <!-- Danh sách học sinh chưa học để gửi lên nhóm Zalo nhắc nhở -->
+        <!-- Danh sách học sinh chưa hoàn thành để gửi lên nhóm Zalo nhắc nhở -->
         ${renderMissingStudentsZaloCard(cls, asg, summary)}
 
         <!-- Bộ lọc & Bảng chi tiết từng học sinh -->
         <div class="space-y-2.5">
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <h6 class="font-black text-sm text-indigo-950">👩‍🎓 Chi tiết quá trình học của từng học sinh (bấm "🔎 Chi tiết" để xem từng câu & từng mục):</h6>
+            <h6 class="font-black text-sm text-indigo-950">👩‍🎓 ${
+              isExam
+                ? hasEssay
+                  ? `Bảng điểm chi tiết 4 phần của Lớp ${esc(cls.name)} (bấm "✍️ Xem & Chấm" để xem lời giải tự luận & điều chỉnh điểm):`
+                  : `Bảng điểm chi tiết 3 phần của Lớp ${esc(cls.name)} (bấm "🔎 Chi tiết" để xem từng câu):`
+                : `Chi tiết quá trình học của từng học sinh (bấm "🔎 Chi tiết" để xem từng câu & từng mục):`
+            }</h6>
             <div class="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs font-bold">
               ${[
                 { k: "all", label: `Tất cả (${summary.totalCount})` },
-                { k: "done", label: `✅ Đã học (${summary.doneCount})` },
-                { k: "missing", label: `⚠️ Chưa học (${summary.missingCount})` }
+                { k: "done", label: `✅ ${isExam ? "Đã nộp" : "Đã học"} (${summary.doneCount})` },
+                { k: "missing", label: `⚠️ ${isExam ? "Chưa làm" : "Chưa học"} (${summary.missingCount})` }
               ]
                 .map(
                   (f) => `<button type="button" onclick="window.setAsgStudentFilter('${f.k}')" class="px-2.5 py-1 rounded-lg cursor-pointer transition ${
@@ -1342,19 +1601,9 @@
             <div class="overflow-x-auto">
               <table class="w-full text-left text-xs sm:text-sm border-collapse">
                 <thead class="bg-indigo-50 text-indigo-950 font-black border-b border-indigo-200 text-xs">
-                  <tr>
-                    <th class="p-2 text-center w-10">STT</th>
-                    <th class="p-2 text-center w-24">Mã HS</th>
-                    <th class="p-2">Họ và tên</th>
-                    <th class="p-2 text-center">Trạng thái</th>
-                    <th class="p-2 text-center">Bài làm (90%)</th>
-                    <th class="p-2 text-center">Tương tác (10%)</th>
-                    <th class="p-2 text-center">Tổng điểm</th>
-                    <th class="p-2 text-center">Xếp loại / TG</th>
-                    <th class="p-2 text-center w-24">Xem chi tiết</th>
-                  </tr>
+                  <tr>${tableHeaderCols}</tr>
                 </thead>
-                <tbody>${tableRows || `<tr><td colspan="9" class="p-5 text-center text-slate-400">Không có học sinh nào trong mục lọc này.</td></tr>`}</tbody>
+                <tbody>${tableRows || `<tr><td colspan="${colSpan}" class="p-5 text-center text-slate-400">Không có học sinh nào trong mục lọc này.</td></tr>`}</tbody>
               </table>
             </div>
           </div>
@@ -1449,6 +1698,8 @@
       .map((a) => {
         const sum = getAssignmentProgressSummary(cls, a);
         const stObj = getAssignmentTimeStatus(a);
+        const typeMeta = getAssignmentTypeMeta(a);
+        const isEx = isExamAssignment(a);
         const isInspected = inspectedAsg && inspectedAsg.id === a.id;
         return `
       <div class="p-3.5 sm:p-4 rounded-2xl border-2 transition ${
@@ -1462,6 +1713,7 @@
           <div class="space-y-1 flex-1 min-w-[240px]">
             <div class="flex items-center gap-1.5 flex-wrap">
               ${a.isActive ? `<span class="px-2 py-0.5 rounded-full bg-indigo-600 text-white text-[10px] font-black">ĐANG GIAO CHÍNH</span>` : ""}
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-black border ${typeMeta.cls}">${typeMeta.badge}</span>
               <span class="px-2 py-0.5 rounded-full text-[10px] font-black border ${stObj.badgeCls}">${stObj.label}</span>
               <span class="font-black text-sm sm:text-base text-indigo-950">${esc(a.lessonTitle)}</span>
             </div>
@@ -1472,19 +1724,19 @@
           <div class="flex items-center gap-1.5 flex-wrap shrink-0">
             <button type="button" onclick="window.inspectAssignmentDetail('${a.id}')"
               class="px-3 py-1.5 rounded-lg ${isInspected ? "bg-indigo-700 text-white" : "bg-indigo-100 hover:bg-indigo-200 text-indigo-950"} text-xs font-black cursor-pointer">
-              👁️ Xem chi tiết (${sum.doneCount}/${sum.totalCount})
+              👁️ Xem điểm & chi tiết (${sum.doneCount}/${sum.totalCount})
             </button>
             ${
               sum.missingCount > 0
                 ? `<button type="button" onclick="window.copyZaloReminderMessage('${cls.id}', '${a.id}', this)"
                     class="px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-black cursor-pointer">
-                    📢 Nhắc Zalo (${sum.missingCount} chưa học)
+                    📢 Nhắc Zalo (${sum.missingCount} ${isEx ? "chưa làm" : "chưa học"})
                   </button>`
                 : `<span class="px-2.5 py-1.5 rounded-lg bg-emerald-100 text-emerald-800 text-xs font-black">✓ Đủ 100%</span>`
             }
             <button type="button" onclick="window.showZaloLinkForAssignment('${cls.id}', '${a.id}')" class="px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold cursor-pointer">🔗 Link Zalo</button>
             ${!a.isActive ? `<button type="button" onclick="window.setActiveAssignment('${cls.id}', '${a.id}')" class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold cursor-pointer">Đặt bài chính</button>` : ""}
-            <button type="button" onclick="window.openAssignedLessonDirectly('${esc(a.lessonTitle).replace(/'/g, "\\'")}', '${cls.grade}')" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold cursor-pointer">Mở bài</button>
+            <button type="button" onclick="window.openAssignedItemDirectly('${cls.id}', '${a.id}')" class="px-2.5 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold cursor-pointer">${typeMeta.actionLabel}</button>
             <button type="button" onclick="window.deleteAssignment('${cls.id}', '${a.id}')" class="px-2 py-1.5 rounded-lg bg-rose-50 text-rose-700 text-xs font-bold cursor-pointer">Xóa</button>
           </div>
         </div>
@@ -1497,8 +1749,8 @@
             </div>
             <span class="font-black text-indigo-950 shrink-0">${sum.completionRate}%</span>
           </div>
-          <span class="font-bold text-emerald-700">✅ Đã học: ${sum.doneCount}/${sum.totalCount} HS</span>
-          <span class="font-bold ${sum.missingCount > 0 ? "text-rose-700" : "text-slate-500"}">⚠️ Chưa học: ${sum.missingCount} HS</span>
+          <span class="font-bold text-emerald-700">✅ ${isEx ? "Đã nộp" : "Đã học"}: ${sum.doneCount}/${sum.totalCount} HS</span>
+          <span class="font-bold ${sum.missingCount > 0 ? "text-rose-700" : "text-slate-500"}">⚠️ ${isEx ? "Chưa làm" : "Chưa học"}: ${sum.missingCount} HS</span>
           <span class="font-bold text-slate-700">Điểm TB: <strong>${(sum.rpt.avgFinalPercent / 10).toFixed(2)}/10</strong></span>
         </div>
       </div>
@@ -1506,18 +1758,104 @@
       })
       .join("");
 
-    return `
-      <div class="space-y-4">
-        <!-- 1. Form Giao Bài Mới (Từ ngày -> Đến ngày) -->
-        <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-3 shadow-xs">
-          <h5 class="font-black text-sm sm:text-base text-indigo-950"><i class="fa-solid fa-paper-plane text-indigo-600 mr-1.5"></i>Giao bài học mới cho Lớp ${esc(cls.name)} (Khối ${cls.grade})</h5>
-          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 text-xs sm:text-sm">
+    const periodicList = getPeriodicExamsForGrade(cls.grade, assignPeriodicPeriod);
+    const defaultNoteByType =
+      assignFormType === "periodic_exam"
+        ? "Làm đầy đủ các phần của đề thi định kỳ (nhập rõ từng bước phần Tự luận nếu đề có Phần 4) rồi bấm Nộp Bài Thi để chấm tự động và gửi Mã Nộp Bài cho Thầy/Cô!"
+        : assignFormType === "practice_exam"
+        ? "Hoàn thành đủ 3 phần (12 câu Trắc nghiệm + 4 câu Đúng/Sai + 6 câu Trả lời ngắn), bấm Nộp Bài Thi để chấm tự động và gửi Mã Nộp Bài cho Thầy/Cô!"
+        : "Học tuần tự từng mục (a)-(e), xem 5 FAQ nếu chưa rõ và hoàn thành Bài kiểm tra ngắn chốt bài!";
+
+    const targetPickerHtml =
+      assignFormType === "lesson"
+        ? `
             <div class="sm:col-span-2 lg:col-span-5">
-              <label class="block font-bold text-slate-700 mb-1">Chọn bài học SGK KNTT:</label>
+              <label class="block font-bold text-slate-700 mb-1">📖 Chọn bài học SGK KNTT (Khối ${cls.grade}):</label>
               <select id="fc-assign-lesson" class="w-full px-3 py-2 rounded-xl border border-slate-300 font-bold bg-white">
                 ${lessons.map((l) => `<option value="${l.id}" ${activeAsg && activeAsg.lessonId === l.id ? "selected" : ""}>${esc(l.lessonTitle)}</option>`).join("")}
               </select>
             </div>
+          `
+        : assignFormType === "practice_exam"
+        ? `
+            <div class="sm:col-span-2 lg:col-span-3">
+              <label class="block font-bold text-emerald-900 mb-1">📝 Chọn bài học có Đề ôn tập:</label>
+              <select id="fc-assign-lesson" class="w-full px-3 py-2 rounded-xl border border-emerald-300 font-bold bg-white">
+                ${lessons.map((l) => `<option value="${l.id}">${esc(l.lessonTitle)}</option>`).join("")}
+              </select>
+            </div>
+            <div class="sm:col-span-2 lg:col-span-2">
+              <label class="block font-bold text-emerald-900 mb-1">Chọn Đề số:</label>
+              <select id="fc-assign-pexam-num" class="w-full px-3 py-2 rounded-xl border border-emerald-300 font-bold bg-white">
+                <option value="1">Đề ôn tập số 1 (3 phần • 10đ)</option>
+                <option value="2">Đề ôn tập số 2 (3 phần • 10đ)</option>
+              </select>
+            </div>
+          `
+        : `
+            <div class="sm:col-span-1 lg:col-span-2">
+              <label class="block font-bold text-purple-900 mb-1">🏆 Kỳ kiểm tra:</label>
+              <select id="fc-assign-period" onchange="window.switchAssignPeriodicPeriod(this.value)" class="w-full px-3 py-2 rounded-xl border border-purple-300 font-bold bg-white">
+                ${Object.keys(PERIOD_LABELS)
+                  .map((pk) => `<option value="${pk}" ${assignPeriodicPeriod === pk ? "selected" : ""}>${PERIOD_LABELS[pk]}</option>`)
+                  .join("")}
+              </select>
+            </div>
+            <div class="sm:col-span-1 lg:col-span-3">
+              <label class="block font-bold text-purple-900 mb-1">Chọn Đề Định kỳ (Khối ${cls.grade}):</label>
+              <select id="fc-assign-periodic-num" class="w-full px-3 py-2 rounded-xl border border-purple-300 font-bold bg-white">
+                ${periodicList
+                  .map((ex) => {
+                    const hasEs = Array.isArray(ex.essayQuestions) && ex.essayQuestions.length > 0;
+                    return `<option value="${ex.examNumber}">${esc(ex.title)} ${hasEs ? "(4 phần • Có Tự luận)" : "(3 phần • 10đ)"}</option>`;
+                  })
+                  .join("")}
+              </select>
+            </div>
+          `;
+
+    return `
+      <div class="space-y-4">
+        <!-- 1. Form Giao Bài Mới (3 loại: Bài học SGK | Đề ôn tập bài học | Đề thi Định kỳ • Từ ngày -> Đến ngày) -->
+        <div class="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-3 shadow-xs">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h5 class="font-black text-sm sm:text-base text-indigo-950"><i class="fa-solid fa-paper-plane text-indigo-600 mr-1.5"></i>Giao bài / Giao đề cho Lớp ${esc(cls.name)} (Khối ${cls.grade})</h5>
+            <div class="flex flex-wrap items-center gap-1.5 bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs font-black">
+              <button type="button" onclick="window.switchAssignFormType('lesson')"
+                class="px-3 py-1.5 rounded-lg cursor-pointer transition ${assignFormType === "lesson" ? "bg-indigo-600 text-white shadow-xs" : "text-slate-700 hover:bg-white"}">
+                📖 Bài học SGK
+              </button>
+              <button type="button" onclick="window.switchAssignFormType('practice_exam')"
+                class="px-3 py-1.5 rounded-lg cursor-pointer transition ${assignFormType === "practice_exam" ? "bg-emerald-600 text-white shadow-xs" : "text-slate-700 hover:bg-white"}">
+                📝 Đề ôn tập sau bài học
+              </button>
+              <button type="button" onclick="window.switchAssignFormType('periodic_exam')"
+                class="px-3 py-1.5 rounded-lg cursor-pointer transition ${assignFormType === "periodic_exam" ? "bg-purple-700 text-white shadow-xs" : "text-slate-700 hover:bg-white"}">
+                🏆 Đề thi Định kỳ ${String(cls.grade) === "10" || String(cls.grade) === "11" ? "(Có Tự luận)" : ""}
+              </button>
+            </div>
+          </div>
+
+          ${
+            assignFormType !== "lesson"
+              ? `<div class="px-3 py-2 rounded-xl ${
+                  assignFormType === "periodic_exam" ? "bg-purple-50 border border-purple-200 text-purple-950" : "bg-emerald-50 border border-emerald-200 text-emerald-950"
+                } text-xs font-semibold">
+                  ${
+                    assignFormType === "periodic_exam"
+                      ? `🏆 <strong>Đề thi Định kỳ Khối ${cls.grade}:</strong> Web tự động tách đề thành ${
+                          String(cls.grade) === "10" || String(cls.grade) === "11"
+                            ? "<strong>4 phần riêng biệt</strong> (1. Trắc nghiệm 3đ • 2. Đúng/Sai 2đ • 3. Trả lời ngắn 2đ • 4. Tự luận 3đ), <strong>chấm tự động cả phần Tự luận theo biểu điểm</strong> (GV có thể điều chỉnh điểm từng bài tự luận ngay trong bảng điểm lớp)."
+                            : "<strong>3 phần chuẩn Bộ GD&ĐT</strong> (1. Trắc nghiệm 3đ • 2. Đúng/Sai 4đ • 3. Trả lời ngắn 3đ) và chấm điểm tự động ngay khi nộp bài."
+                        }`
+                      : `📝 <strong>Đề ôn tập sau bài học (2 đề độc lập / bài):</strong> Web tách sẵn <strong>3 phần rõ ràng</strong> (12 Trắc nghiệm 3đ • 4 Đúng/Sai 4đ • 6 Trả lời ngắn 3đ), tự động chấm điểm và báo cáo chi tiết từng phần theo lớp.`
+                  }
+                </div>`
+              : ""
+          }
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 text-xs sm:text-sm">
+            ${targetPickerHtml}
             <div class="lg:col-span-3">
               <label class="block font-bold text-slate-700 mb-1">📅 Từ ngày:</label>
               <input type="date" id="fc-assign-start" value="${todayIso}" class="w-full px-3 py-2 rounded-xl border border-slate-300 font-semibold bg-white" />
@@ -1533,23 +1871,36 @@
           </div>
           <div class="text-xs sm:text-sm">
             <label class="block font-bold text-slate-700 mb-1">Hướng dẫn / Ghi chú của Giáo viên:</label>
-            <input type="text" id="fc-assign-note" value="Học tuần tự từng mục (a)-(e), xem 5 FAQ nếu chưa rõ và hoàn thành Bài kiểm tra ngắn chốt bài!" class="w-full px-3 py-2 rounded-xl border border-slate-300" />
+            <input type="text" id="fc-assign-note" value="${esc(defaultNoteByType)}" class="w-full px-3 py-2 rounded-xl border border-slate-300" />
           </div>
-          <button type="button" onclick="window.assignLessonToClass('${cls.id}')" class="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs sm:text-sm shadow cursor-pointer active:scale-95">
-            ✅ Giao bài & Tạo Link gửi Zalo cho Lớp ${esc(cls.name)}
+          <button type="button" onclick="window.assignLessonToClass('${cls.id}')"
+            class="px-5 py-2.5 rounded-xl ${
+              assignFormType === "periodic_exam"
+                ? "bg-purple-700 hover:bg-purple-800"
+                : assignFormType === "practice_exam"
+                ? "bg-emerald-600 hover:bg-emerald-700"
+                : "bg-indigo-600 hover:bg-indigo-700"
+            } text-white font-black text-xs sm:text-sm shadow cursor-pointer active:scale-95">
+            ✅ ${
+              assignFormType === "periodic_exam"
+                ? `Giao Đề thi Định kỳ & Tạo Link Zalo cho Lớp ${esc(cls.name)}`
+                : assignFormType === "practice_exam"
+                ? `Giao Đề ôn tập & Tạo Link Zalo cho Lớp ${esc(cls.name)}`
+                : `Giao bài học & Tạo Link gửi Zalo cho Lớp ${esc(cls.name)}`
+            }
           </button>
         </div>
 
-        <!-- 2. Danh sách các bài được giao cho lớp (hiển thị cụ thể số HS đã học / chưa học) -->
+        <!-- 2. Danh sách các bài / đề được giao cho lớp (hiển thị cụ thể số HS đã làm / chưa làm) -->
         <div class="bg-white rounded-2xl border border-slate-200 p-4 space-y-3 shadow-xs">
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <h5 class="font-black text-sm sm:text-base text-slate-900">📚 Danh sách bài được giao cho Lớp ${esc(cls.name)} (${(cls.assignments || []).length} bài)</h5>
-            <span class="text-xs text-slate-500">Bấm <strong>"👁️ Xem chi tiết"</strong> trên từng bài để xem cụ thể từng em học thế nào & danh sách em chưa học</span>
+            <h5 class="font-black text-sm sm:text-base text-slate-900">📚 Danh sách bài học & đề kiểm tra được giao cho Lớp ${esc(cls.name)} (${(cls.assignments || []).length} mục)</h5>
+            <span class="text-xs text-slate-500">Bấm <strong>"👁️ Xem điểm & chi tiết"</strong> trên từng mục để xem bảng điểm từng phần, bài tự luận & DS chưa làm</span>
           </div>
-          ${asgList || `<p class="text-xs text-slate-400">Chưa có bài học nào được giao cho lớp này.</p>`}
+          ${asgList || `<p class="text-xs text-slate-400">Chưa có bài học hoặc đề nào được giao cho lớp này.</p>`}
         </div>
 
-        <!-- 3. Chi tiết học tập của từng em & Danh sách chưa học gửi Zalo nhắc nhở -->
+        <!-- 3. Chi tiết điểm / quá trình làm của từng em & Danh sách chưa làm gửi Zalo nhắc nhở -->
         ${inspectedAsg ? renderAssignmentDetailSection(cls, inspectedAsg) : ""}
 
         <!-- 4. Hộp Link giao bài & QR gửi nhóm Zalo -->
@@ -1557,8 +1908,8 @@
 
         <!-- 5. Nhập Mã Nộp Bài từ HS -->
         <div class="bg-sky-50 rounded-2xl border border-sky-200 p-4 space-y-2.5 shadow-xs">
-          <h5 class="font-black text-sm text-sky-950"><i class="fa-solid fa-qrcode text-sky-600 mr-1.5"></i>Nhập Mã Nộp Bài từ Học sinh (đồng bộ kết quả từ Zalo / điện thoại HS)</h5>
-          <p class="text-xs text-sky-900">Học sinh học xong bấm <strong>"Sao chép Mã Nộp Bài"</strong> trên Phiếu đánh giá gửi qua Zalo cho thầy/cô. Dán 1 hoặc nhiều mã (mỗi mã 1 dòng) vào đây để cập nhật ngay vào danh sách đã học & báo cáo lớp:</p>
+          <h5 class="font-black text-sm text-sky-950"><i class="fa-solid fa-qrcode text-sky-600 mr-1.5"></i>Nhập Mã Nộp Bài từ Học sinh (đồng bộ kết quả bài học & đề thi từ Zalo HS)</h5>
+          <p class="text-xs text-sky-900">Học sinh học xong hoặc nộp Đề ôn tập / Đề định kỳ bấm <strong>"Sao chép Mã Nộp Bài"</strong> gửi qua Zalo cho thầy/cô. Dán 1 hoặc nhiều mã (mỗi mã 1 dòng) vào đây để cập nhật ngay vào bảng điểm lớp (gồm cả điểm từng phần & bài tự luận):</p>
           <textarea id="fc-import-sub-codes" rows="2" placeholder="Dán mã KNTT_SUB_... vào đây" class="w-full px-3 py-2 rounded-xl border border-sky-300 bg-white text-xs font-mono"></textarea>
           <button type="button" onclick="window.importStudentSubmissionCodes('${cls.id}')" class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs cursor-pointer">Nhập kết quả HS vào lớp</button>
         </div>
@@ -1570,15 +1921,77 @@
     const weakestSec = rpt.sectionStats[0];
     const weakestForm = rpt.formStats[0];
 
+    const matchedReportAsg =
+      (cls.assignments || []).find((a) => a.lessonId === rpt.targetLessonId) ||
+      (cls.assignments || []).find((a) => a.isActive) ||
+      (cls.assignments || [])[0] ||
+      null;
+    const isExamRpt = matchedReportAsg ? isExamAssignment(matchedReportAsg) : false;
+
+    const examSubs = Object.values(rpt.subByStudentId || {}).filter((s) => s && s.partScores);
+    const hasEssayRpt =
+      (matchedReportAsg && assignmentHasEssay(matchedReportAsg)) ||
+      examSubs.some((s) => s.partScores && s.partScores.hasEssay);
+
+    const avgPart = (key, fallbackMax) => {
+      if (examSubs.length === 0) return { avg: 0, max: fallbackMax };
+      const sum = examSubs.reduce((acc, s) => acc + Number((s.partScores && s.partScores[key]) || 0), 0);
+      const maxKey = "max" + key.charAt(0).toUpperCase() + key.slice(1);
+      const mx = Number((examSubs[0].partScores && examSubs[0].partScores[maxKey]) || fallbackMax);
+      return { avg: sum / examSubs.length, max: mx };
+    };
+
+    const examPartSummaryHtml = isExamRpt
+      ? (() => {
+          const p1 = avgPart("mcq", 3);
+          const p2 = avgPart("tf", hasEssayRpt ? 2 : 4);
+          const p3 = avgPart("sa", hasEssayRpt ? 2 : 3);
+          const p4 = avgPart("essay", 3);
+          return `
+            <div class="bg-white rounded-2xl border-2 border-purple-200 p-4 space-y-2.5 shadow-xs">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <h5 class="font-black text-sm text-purple-950">🎯 Điểm trung bình theo từng Phần của Đề (${examSubs.length} bài đã chấm tự động):</h5>
+                <button type="button" onclick="window.switchFlippedTab('assign'); window.inspectAssignmentDetail('${matchedReportAsg ? matchedReportAsg.id : ""}')"
+                  class="px-3 py-1 rounded-lg bg-purple-100 hover:bg-purple-200 text-purple-950 font-black text-xs cursor-pointer">
+                  ✍️ Mở bảng điểm từng HS & duyệt Tự luận →
+                </button>
+              </div>
+              <div class="grid grid-cols-2 ${hasEssayRpt ? "sm:grid-cols-4" : "sm:grid-cols-3"} gap-2.5 text-center text-xs">
+                <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
+                  <div class="font-bold text-emerald-900">Phần I: Trắc nghiệm</div>
+                  <div class="text-lg font-black text-emerald-700 mt-0.5">${p1.avg.toFixed(2)} <span class="text-xs text-slate-500">/ ${p1.max.toFixed(1)}đ</span></div>
+                </div>
+                <div class="p-3 rounded-xl bg-amber-50 border border-amber-200">
+                  <div class="font-bold text-amber-900">Phần II: Đúng / Sai</div>
+                  <div class="text-lg font-black text-amber-700 mt-0.5">${p2.avg.toFixed(2)} <span class="text-xs text-slate-500">/ ${p2.max.toFixed(1)}đ</span></div>
+                </div>
+                <div class="p-3 rounded-xl bg-cyan-50 border border-cyan-200">
+                  <div class="font-bold text-cyan-900">Phần III: Trả lời ngắn</div>
+                  <div class="text-lg font-black text-cyan-700 mt-0.5">${p3.avg.toFixed(2)} <span class="text-xs text-slate-500">/ ${p3.max.toFixed(1)}đ</span></div>
+                </div>
+                ${
+                  hasEssayRpt
+                    ? `<div class="p-3 rounded-xl bg-purple-50 border border-purple-300">
+                        <div class="font-bold text-purple-900">Phần IV: Tự luận</div>
+                        <div class="text-lg font-black text-purple-800 mt-0.5">${p4.avg.toFixed(2)} <span class="text-xs text-slate-500">/ ${p4.max.toFixed(1)}đ</span></div>
+                      </div>`
+                    : ""
+                }
+              </div>
+            </div>
+          `;
+        })()
+      : "";
+
     const asgOptions = (cls.assignments || [])
-      .map((a) => `<option value="${a.lessonId}" ${a.lessonId === rpt.targetLessonId ? "selected" : ""}>${esc(a.lessonTitle)}</option>`)
+      .map((a) => `<option value="${a.lessonId}" ${a.lessonId === rpt.targetLessonId ? "selected" : ""}>[${getAssignmentTypeMeta(a).shortBadge}] ${esc(a.lessonTitle)}</option>`)
       .join("");
 
     return `
       <div class="space-y-4">
         <div class="bg-white rounded-2xl border border-slate-200 p-3.5 flex flex-wrap items-center justify-between gap-2 shadow-xs">
           <div class="flex items-center gap-2 text-xs sm:text-sm">
-            <span class="font-black text-indigo-950">Bài học thống kê:</span>
+            <span class="font-black text-indigo-950">Bài / Đề thống kê:</span>
             <select onchange="window.changeFlippedReportLesson(this.value)" class="px-3 py-1.5 rounded-xl border border-slate-300 font-bold bg-white">
               ${asgOptions || `<option value="">Tất cả bài học</option>`}
             </select>
@@ -1587,6 +2000,8 @@
             🎯 Mở Phiếu Chữa Phần Yếu & Bài Tập Bổ Sung →
           </button>
         </div>
+
+        ${examPartSummaryHtml}
 
         <!-- 4 KPI Cards -->
         <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -1989,28 +2404,73 @@
     }
   };
 
+  window.switchAssignFormType = function (type) {
+    assignFormType = type || "lesson";
+    renderFlippedClassroomUI();
+  };
+
+  window.switchAssignPeriodicPeriod = function (periodKey) {
+    assignPeriodicPeriod = periodKey || "gk1";
+    renderFlippedClassroomUI();
+  };
+
   window.assignLessonToClass = function (clsId) {
-    const sel = document.getElementById("fc-assign-lesson");
     const startDate = (document.getElementById("fc-assign-start")?.value || "").trim() || toIsoDate(new Date());
     const endDate = (document.getElementById("fc-assign-end")?.value || "").trim() || addDaysIso(new Date(), 2);
     const dueTime = (document.getElementById("fc-assign-time")?.value || "").trim() || "21:00";
     const note = (document.getElementById("fc-assign-note")?.value || "").trim();
-    if (!sel) return;
     if (startDate && endDate && endDate < startDate) {
       alert("Ngày kết thúc (Đến ngày) không được nhỏ hơn ngày bắt đầu (Từ ngày)!");
       return;
     }
-    const lessonId = sel.value;
-    const lessonTitle = sel.options[sel.selectedIndex]?.text || lessonId;
-    const formattedDue = formatAssignmentSchedule({ startDate, endDate, dueTime });
 
     const db = loadDb();
     const cls = db.classes.find((c) => c.id === clsId);
     if (!cls) return;
+
+    let type = assignFormType || "lesson";
+    let lessonId = "";
+    let lessonTitle = "";
+    let hasEssay = false;
+
+    if (type === "practice_exam") {
+      const sel = document.getElementById("fc-assign-lesson");
+      const numSel = document.getElementById("fc-assign-pexam-num");
+      if (!sel) return;
+      const baseLid = sel.value;
+      const baseTitle = sel.options[sel.selectedIndex]?.text || baseLid;
+      const pNum = parseInt(numSel ? numSel.value : "1", 10) || 1;
+      lessonId = `pexam:${baseLid}:${pNum}`;
+      lessonTitle = `Đề ôn tập số ${pNum} — ${baseTitle}`;
+      hasEssay = false;
+    } else if (type === "periodic_exam") {
+      const periodSel = document.getElementById("fc-assign-period");
+      const exSel = document.getElementById("fc-assign-periodic-num");
+      const pk = (periodSel && periodSel.value) || assignPeriodicPeriod || "gk1";
+      const exNum = parseInt(exSel ? exSel.value : "1", 10) || 1;
+      const list = getPeriodicExamsForGrade(cls.grade, pk);
+      const exObj = list.find((e) => Number(e.examNumber) === exNum) || list[0];
+      const g = String(cls.grade || "12").replace(/[^0-9]/g, "") || "12";
+      lessonId = `periodic:${g}:${pk}:${exObj ? exObj.examNumber : exNum}`;
+      lessonTitle = (exObj && exObj.title) || `Đề ${PERIOD_LABELS[pk] || pk} số ${exNum} — Toán ${g}`;
+      hasEssay = Boolean(exObj && Array.isArray(exObj.essayQuestions) && exObj.essayQuestions.length > 0);
+    } else {
+      const sel = document.getElementById("fc-assign-lesson");
+      if (!sel) return;
+      lessonId = sel.value;
+      lessonTitle = sel.options[sel.selectedIndex]?.text || lessonId;
+      hasEssay = false;
+    }
+
+    const formattedDue = formatAssignmentSchedule({ startDate, endDate, dueTime });
+
     (cls.assignments || []).forEach((a) => (a.isActive = false));
     const existing = (cls.assignments || []).find((a) => a.lessonId === lessonId);
     let activeId = "";
     if (existing) {
+      existing.type = type;
+      existing.hasEssay = hasEssay;
+      existing.lessonTitle = lessonTitle;
       existing.startDate = startDate;
       existing.endDate = endDate;
       existing.dueTime = dueTime;
@@ -2023,6 +2483,8 @@
       activeId = "asg_" + Date.now();
       cls.assignments.unshift({
         id: activeId,
+        type,
+        hasEssay,
         lessonId,
         lessonTitle,
         grade: cls.grade,
@@ -2040,7 +2502,7 @@
     inspectedAsgId = activeId;
     asgStudentFilter = "all";
     expandedStudentKey = null;
-    justAssignedBannerMsg = `Đã giao bài "${lessonTitle}" (${formattedDue}) cho Lớp ${cls.name}! Sao chép Link bên dưới gửi ngay vào nhóm Zalo lớp.`;
+    justAssignedBannerMsg = `Đã giao "${lessonTitle}" (${formattedDue}) cho Lớp ${cls.name}! Sao chép Link bên dưới gửi ngay vào nhóm Zalo lớp.`;
     saveDb(db);
     renderFlippedClassroomUI();
     setTimeout(() => {
@@ -2150,13 +2612,18 @@
         // Nếu URL kèm danh sách quá dài với QR, tự rút gọn không kèm roster riêng cho ảnh QR
         const shortUrl = `${getShareBaseUrl()}?giao=${toBase64Url(
           JSON.stringify({
-            v: 1,
+            v: 3,
+            tp: getAssignmentType(asg),
+            he: assignmentHasEssay(asg) ? 1 : 0,
             c: cls.name,
             g: String(cls.grade || "12"),
             sc: cls.school || "THPT Kỳ Anh",
             l: asg.lessonId,
             lt: asg.lessonTitle,
-            d: asg.dueDate || "Trước giờ lên lớp",
+            sd: asg.startDate || "",
+            ed: asg.endDate || "",
+            dt: asg.dueTime || "",
+            d: formatAssignmentSchedule(asg),
             n: asg.note || "",
             a: asg.id
           })
@@ -2233,6 +2700,93 @@
     }
   };
 
+  window.openAssignedItemDirectly = function (clsId, asgId) {
+    const db = loadDb();
+    const cls = db.classes.find((c) => c.id === clsId);
+    if (!cls) return;
+    const asg = (cls.assignments || []).find((a) => a.id === asgId);
+    if (!asg) return;
+    window.closeFlippedClassroomModal();
+    const tType = getAssignmentType(asg);
+    if ((tType === "practice_exam" || tType === "periodic_exam") && typeof window.launchAssignedExam === "function") {
+      window.launchAssignedExam(tType, asg.lessonId, cls.grade, asg.lessonTitle);
+    } else if (typeof window.selectSgkLesson === "function") {
+      window.selectSgkLesson(asg.lessonTitle, String(cls.grade));
+    }
+  };
+
+  window.overrideStudentEssayScore = function (clsId, subId, essayKey, btnEl) {
+    const container = btnEl ? btnEl.parentElement : null;
+    const inp = container ? container.querySelector(".fc-essay-override-inp") : null;
+    if (!inp) return;
+    const rawVal = parseFloat(inp.value);
+    if (isNaN(rawVal)) {
+      alert("Vui lòng nhập số điểm hợp lệ!");
+      return;
+    }
+
+    const db = loadDb();
+    const cls = db.classes.find((c) => c.id === clsId);
+    if (!cls) return;
+    const sub = (cls.submissions || []).find((s) => s.id === subId);
+    if (!sub || !Array.isArray(sub.itemResults)) return;
+
+    const targetItem = sub.itemResults.find(
+      (it, idx) =>
+        it.part === 4 &&
+        (String(it.essayId) === String(essayKey) || String(it.questionId) === String(essayKey) || String(idx) === String(essayKey))
+    );
+    if (!targetItem) return;
+
+    const maxSc = Number(targetItem.maxScore || 1.0);
+    const clamped = Math.max(0, Math.min(maxSc, Math.round(rawVal * 4) / 4));
+    targetItem.earnedScore = clamped;
+    targetItem.isCorrect = clamped >= maxSc * 0.5;
+    targetItem.essayFeedback = `[GV đã duyệt điểm: ${clamped.toFixed(2)}/${maxSc.toFixed(2)}đ] ${String(targetItem.essayFeedback || "").replace(/^\[GV đã duyệt điểm:[^\]]+\]\s*/i, "")}`;
+
+    const totalEssay = Number(
+      sub.itemResults
+        .filter((it) => it.part === 4)
+        .reduce((acc, it) => acc + Number(it.earnedScore || 0), 0)
+        .toFixed(2)
+    );
+    const maxEssay = Number(
+      sub.itemResults
+        .filter((it) => it.part === 4)
+        .reduce((acc, it) => acc + Number(it.maxScore || 1), 0)
+        .toFixed(2)
+    );
+
+    if (!sub.partScores) {
+      sub.partScores = { mcq: 0, maxMcq: 3, tf: 0, maxTf: 2, sa: 0, maxSa: 2, essay: totalEssay, maxEssay, hasEssay: true };
+    } else {
+      sub.partScores.essay = totalEssay;
+      sub.partScores.maxEssay = maxEssay || sub.partScores.maxEssay || 3;
+      sub.partScores.hasEssay = true;
+    }
+
+    const total10 = Math.min(
+      10,
+      Number(
+        (
+          Number(sub.partScores.mcq || 0) +
+          Number(sub.partScores.tf || 0) +
+          Number(sub.partScores.sa || 0) +
+          Number(sub.partScores.essay || 0)
+        ).toFixed(2)
+      )
+    );
+    const pct = Math.round(total10 * 10);
+    sub.finalScore10 = total10;
+    sub.overallPercent = pct;
+    sub.workPercent = pct;
+    sub.rank =
+      pct >= 90 ? "XUẤT SẮC" : pct >= 75 ? "TỐT" : pct >= 65 ? "KHÁ" : pct >= 50 ? "TRUNG BÌNH" : "KHÔNG ĐẠT";
+
+    saveDb(db);
+    renderFlippedClassroomUI();
+  };
+
   window.importStudentSubmissionCodes = function (clsId) {
     const raw = (document.getElementById("fc-import-sub-codes")?.value || "").trim();
     if (!raw) {
@@ -2244,6 +2798,7 @@
     if (!cls) return;
 
     let count = 0;
+    let lastLessonId = "";
     raw.split(/\s+/).forEach((token) => {
       if (!token.startsWith("KNTT_SUB_")) return;
       try {
@@ -2258,6 +2813,7 @@
         );
         const subObj = {
           id: "sub_" + Date.now() + "_" + count,
+          submissionType: payload.submissionType || (String(payload.lessonId || "").startsWith("periodic:") ? "periodic_exam" : String(payload.lessonId || "").startsWith("pexam:") ? "practice_exam" : "lesson"),
           studentId: stuId,
           name: payload.name,
           class: cls.name,
@@ -2268,6 +2824,7 @@
           finalScore10: payload.finalScore10,
           overallPercent: payload.overallPercent,
           rank: payload.rank,
+          partScores: payload.partScores || null,
           durationSeconds: payload.durationSeconds || 0,
           durationFormatted: `${Math.round((payload.durationSeconds || 0) / 60)} phút`,
           interactions: payload.interactions || {},
@@ -2276,15 +2833,20 @@
         };
         if (idx >= 0) cls.submissions[idx] = subObj;
         else cls.submissions.push(subObj);
+        lastLessonId = payload.lessonId || lastLessonId;
         count++;
       } catch (e) {
         console.warn("Invalid submission code:", e);
       }
     });
 
+    if (lastLessonId) {
+      activeReportLessonId = lastLessonId;
+      const matchedAsg = (cls.assignments || []).find((a) => a.lessonId === lastLessonId);
+      if (matchedAsg) inspectedAsgId = matchedAsg.id;
+    }
     saveDb(db);
     alert(`Đã nhập thành công ${count} kết quả nộp bài vào Lớp ${cls.name}!`);
-    activeInnerTab = "report";
     renderFlippedClassroomUI();
   };
 
@@ -2377,21 +2939,28 @@
     const activeAsg = (cls.assignments || []).find((a) => a.isActive);
     if (!activeAsg) return "";
 
-    const isViewingAssigned = currentLesson && (currentLesson.id === activeAsg.lessonId || currentLesson.lessonTitle === activeAsg.lessonTitle);
+    const isViewingAssigned =
+      currentLesson &&
+      (currentLesson.id === activeAsg.lessonId ||
+        currentLesson.assignedTargetId === activeAsg.lessonId ||
+        currentLesson.lessonTitle === activeAsg.lessonTitle);
+    const typeMeta = getAssignmentTypeMeta(activeAsg);
+    const isEx = isExamAssignment(activeAsg);
     return `
       <div class="p-3 sm:p-3.5 rounded-2xl bg-gradient-to-r from-amber-100 via-yellow-50 to-orange-50 border-2 border-amber-400 flex flex-wrap items-center justify-between gap-2 shadow-xs not-prose">
         <div class="text-xs sm:text-sm text-amber-950">
           <span class="px-2 py-0.5 rounded bg-amber-500 text-slate-950 font-black text-[10px] mr-1.5 uppercase">Lớp học đảo ngược • ${esc(cls.name)}</span>
-          <strong>Bài Thầy giao trước giờ lên lớp:</strong> ${esc(activeAsg.lessonTitle)}
+          <span class="px-2 py-0.5 rounded border text-[10px] font-black mr-1.5 ${typeMeta.cls}">${typeMeta.shortBadge}</span>
+          <strong>${isEx ? "Đề Thầy giao:" : "Bài Thầy giao:"}</strong> ${esc(activeAsg.lessonTitle)}
           <span class="text-xs text-slate-700 block sm:inline sm:ml-2">(📅 ${esc(formatAssignmentSchedule(activeAsg))})</span>
         </div>
         ${
           !isViewingAssigned
-            ? `<button type="button" onclick="window.selectSgkLesson('${esc(activeAsg.lessonTitle).replace(/'/g, "\\'")}', '${cls.grade}')"
+            ? `<button type="button" onclick="window.openAssignedItemDirectly('${cls.id}', '${activeAsg.id}')"
                 class="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs cursor-pointer shadow-sm">
-                Vào học bài được giao →
+                ${isEx ? "Vào làm đề được giao →" : "Vào học bài được giao →"}
               </button>`
-            : `<span class="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-xs font-bold">✓ Đang học bài được giao</span>`
+            : `<span class="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-xs font-bold">✓ ${isEx ? "Đang làm đề được giao" : "Đang học bài được giao"}</span>`
         }
       </div>
     `;
@@ -2460,6 +3029,8 @@
     (cls.assignments || []).forEach((a) => (a.isActive = false));
     const existingAsg = (cls.assignments || []).find((a) => a.lessonId === info.lessonId);
     if (existingAsg) {
+      existingAsg.type = info.type || getAssignmentType(info);
+      existingAsg.hasEssay = Boolean(info.hasEssay);
       existingAsg.lessonTitle = info.lessonTitle;
       existingAsg.startDate = info.startDate || existingAsg.startDate || "";
       existingAsg.endDate = info.endDate || existingAsg.endDate || "";
@@ -2470,6 +3041,8 @@
     } else {
       cls.assignments.unshift({
         id: info.assignmentId,
+        type: info.type || getAssignmentType(info),
+        hasEssay: Boolean(info.hasEssay),
         lessonId: info.lessonId,
         lessonTitle: info.lessonTitle,
         grade: info.grade,
@@ -2602,8 +3175,14 @@
       }
     } catch (e) {}
 
-    // Mở thẳng bài học được giao ở Mục 1 trong Focus Mode
-    if (typeof window.selectSgkLesson === "function") {
+    // Mở thẳng đề thi (Đề ôn tập / Đề Định kỳ) hoặc bài học SGK được giao
+    const tType = info.type || getAssignmentType(info);
+    if (
+      (tType === "practice_exam" || tType === "periodic_exam" || String(info.lessonId).startsWith("pexam:") || String(info.lessonId).startsWith("periodic:")) &&
+      typeof window.launchAssignedExam === "function"
+    ) {
+      window.launchAssignedExam(tType, info.lessonId, String(info.grade), info.lessonTitle);
+    } else if (typeof window.selectSgkLesson === "function") {
       window.selectSgkLesson(info.lessonTitle, String(info.grade));
     }
   };
@@ -2659,14 +3238,17 @@
     document.body.classList.add("overflow-hidden");
 
     const hasRoster = info.roster && info.roster.length > 0;
+    const typeMeta = getAssignmentTypeMeta(info);
+    const isEx = isExamAssignment(info);
     modal.innerHTML = `
       <div class="bg-white rounded-3xl shadow-2xl border-2 border-sky-400 max-w-xl w-full max-h-[92vh] flex flex-col overflow-hidden">
         <div class="bg-gradient-to-r from-sky-700 via-indigo-800 to-indigo-950 text-white p-4 sm:p-5 shrink-0">
           <div class="flex items-center gap-2 flex-wrap">
             <span class="px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[11px] font-black uppercase">LỚP HỌC ĐẢO NGƯỢC • LỚP ${esc(info.className)}</span>
+            <span class="px-2.5 py-0.5 rounded-full border text-[10px] font-black ${typeMeta.cls}">${typeMeta.badge}</span>
             <span class="text-xs text-sky-200 font-semibold">${esc(info.school)} • Toán ${esc(info.grade)} KNTT</span>
           </div>
-          <h3 class="text-base sm:text-xl font-black mt-1.5 leading-snug">📚 ${esc(info.lessonTitle)}</h3>
+          <h3 class="text-base sm:text-xl font-black mt-1.5 leading-snug">${isEx ? "📝" : "📚"} ${esc(info.lessonTitle)}</h3>
           <div class="mt-2 p-2.5 rounded-xl bg-white/10 border border-white/20 text-xs space-y-1">
             <div>📅 <strong>Thời gian thực hiện:</strong> ${esc(formatAssignmentSchedule(info))}</div>
             ${info.note ? `<div>📝 <strong>Dặn dò của Thầy/Cô:</strong> ${esc(info.note)}</div>` : ""}
@@ -2711,7 +3293,7 @@
         <div class="p-4 bg-white border-t border-slate-200 shrink-0">
           <button type="button" onclick="window.confirmZaloAssignmentCheckin()"
             class="w-full py-3 px-4 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-black text-sm sm:text-base shadow-lg cursor-pointer transition active:scale-95">
-            🚀 Bắt đầu học bài được giao ngay
+            ${isEx ? "🚀 Bắt đầu làm đề & chấm điểm tự động ngay" : "🚀 Bắt đầu học bài được giao ngay"}
           </button>
         </div>
       </div>

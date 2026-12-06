@@ -3328,8 +3328,9 @@
   <script src="kntt-section-enrichment.js?v=20261206"></script>
   <script src="kntt-closing-quizzes.js?v=20261206"></script>
   <script src="kntt-supplementary-bank.js?v=20261206"></script>
-  <script src="js/study_flow_upgrade.js?v=20261206d"></script>
-  <script src="js/flipped_classroom.js?v=20261206d"></script>
+  <script src="js/study_flow_upgrade.js?v=20261207"></script>
+  <script src="js/flipped_classroom.js?v=20261207"></script>
+  <script src="js/exam_essay_grader.js?v=20261207"></script>
 
   <!-- Application Logic -->
   <script>
@@ -20144,17 +20145,41 @@
           essayQuestions: exam.essayQuestions || []
         };
 
-        activeTFQuestions = exam.tfQuestions || [];
+        activeTFQuestions = (exam.tfQuestions || []).map((q, qIdx) => {
+          const items = (q.items || []).map((it, iIdx) => {
+            const k = it.key || it.label || ['a', 'b', 'c', 'd'][iIdx];
+            const txt = it.text || it.content || '';
+            const exp = it.explain || it.explanation || '';
+            return Object.assign({}, it, { key: k, label: k, text: txt, content: txt, explain: exp, explanation: exp });
+          });
+          const combinedExp = q.explanation || q.explain || items.map(it => `<strong>${it.key})</strong> ${it.explain}`).join('<br/>');
+          return Object.assign({}, q, {
+            id: q.id || (qIdx + 1),
+            title: q.title || q.context || '',
+            context: q.context || q.title || '',
+            items,
+            explanation: combinedExp,
+            explain: combinedExp
+          });
+        });
         activeSAQuestions = (exam.saQuestions || []).map(q => {
           const std = getQuestionCorrectAnswer(q);
           return { ...q, correctAnswer: std, answer: std };
         });
+        window.activeLesson = activeLesson;
+        window.activeTFQuestions = activeTFQuestions;
+        window.activeSAQuestions = activeSAQuestions;
+        window.essayAnswers = {};
+        window.essayGrades = {};
+        window.__LAST_EXAM_SUBMISSION_RECORD__ = null;
 
         chapterExamState.submitted = false;
         chapterExamState.mcqAnswers = {};
         demoState.mcqIndex = 0;
         currentTFIndex = 0;
         currentSAIndex = 0;
+        currentEssayIndex = 0;
+        window.currentEssayIndex = 0;
         tfAnswers = {};
         saAnswers = {};
         saScores = {};
@@ -21765,6 +21790,7 @@
         activeLesson.isLessonPracticeExam = true;
         activeLesson.lessonPracticeExamIndex = num;
         activeLesson.lessonPracticeGrade = gradeNum;
+        activeLesson.lessonPracticeLessonId = exam.lessonId || activeLesson.id || '';
         activeLesson.chapterShortTitle = `${exam.code}: ${exam.title}`;
 
         if (!activeLesson.sections || activeLesson.sections.length === 0) {
@@ -21775,7 +21801,7 @@
         }
         const normalizedMcqs = (typeof randomizeExamMCQs === 'function') ? randomizeExamMCQs(exam.mcqs || []) : (exam.mcqs || []);
         activeLesson.sections[0].mcqs = normalizedMcqs;
-        window.activeTFQuestions = (exam.tfQuestions || []).map((q, qIdx) => {
+        const normalizedTFs = (exam.tfQuestions || []).map((q, qIdx) => {
           const items = (q.items || []).map((it, iIdx) => {
             const k = it.key || it.label || ['a', 'b', 'c', 'd'][iIdx];
             const txt = it.text || it.content || '';
@@ -21792,29 +21818,44 @@
             explain: combinedExp
           });
         });
-        window.activeSAQuestions = exam.saQuestions || [];
-        window.activeEssayQuestions = [];
-        activeLesson.essayQuestions = [];
+        activeTFQuestions = normalizedTFs;
+        window.activeTFQuestions = normalizedTFs;
+        const normalizedSAs = (exam.saQuestions || []).map(q => {
+          const std = (typeof getQuestionCorrectAnswer === 'function') ? getQuestionCorrectAnswer(q) : (q.correctAnswer || q.answer || '');
+          return Object.assign({}, q, { correctAnswer: std, answer: std });
+        });
+        activeSAQuestions = normalizedSAs;
+        window.activeSAQuestions = normalizedSAs;
+        window.activeEssayQuestions = exam.essayQuestions || [];
+        activeLesson.essayQuestions = exam.essayQuestions || [];
+        window.activeLesson = activeLesson;
 
-        // Khởi tạo lại trạng thái bài làm
-        window.chapterExamState = {
-          mcqAnswers: {},
-          submitted: false,
-          scores: { mcqScore: 0, tfScore: 0, saScore: 0, essayScore: 0, totalScore: 0 }
-        };
-        window.tfAnswers = {};
-        window.saAnswers = {};
+        // Khởi tạo lại trạng thái bài làm (đồng bộ biến cục bộ + window)
+        chapterExamState.mcqAnswers = {};
+        chapterExamState.submitted = false;
+        chapterExamState.scores = { mcqScore: 0, tfScore: 0, saScore: 0, essayScore: 0, totalScore: 0 };
+        window.chapterExamState = chapterExamState;
+        tfAnswers = {};
+        window.tfAnswers = tfAnswers;
+        saAnswers = {};
+        window.saAnswers = saAnswers;
+        saScores = {};
+        window.saScores = saScores;
         window.essayAnswers = {};
+        window.essayGrades = {};
+        window.__LAST_EXAM_SUBMISSION_RECORD__ = null;
         demoState.mcqIndex = 0;
         currentTFIndex = 0;
         currentSAIndex = 0;
         currentEssayIndex = 0;
+        window.currentEssayIndex = 0;
 
         // Kích hoạt giao diện full màn hình tối ưu hiển thị đề thi
         if (typeof enterFullscreenExamMode === 'function') {
           enterFullscreenExamMode(`${exam.lessonTitle} • ${exam.code}`, 'ĐỀ ÔN TẬP');
         } else {
-          document.body.classList.add('exam-fullscreen-active');
+          document.body.classList.remove('sgk-focus-active');
+      document.body.classList.add('exam-fullscreen-active');
         }
 
         // Tab Tự Luận: chỉ hiển thị khi đề thi có phần Tự Luận (Lớp 10, 11)
@@ -22550,17 +22591,41 @@
           essayQuestions: []
         };
 
-        activeTFQuestions = exam.tfQuestions || [];
+        activeTFQuestions = (exam.tfQuestions || []).map((q, qIdx) => {
+          const items = (q.items || []).map((it, iIdx) => {
+            const k = it.key || it.label || ['a', 'b', 'c', 'd'][iIdx];
+            const txt = it.text || it.content || '';
+            const exp = it.explain || it.explanation || '';
+            return Object.assign({}, it, { key: k, label: k, text: txt, content: txt, explain: exp, explanation: exp });
+          });
+          const combinedExp = q.explanation || q.explain || items.map(it => `<strong>${it.key})</strong> ${it.explain}`).join('<br/>');
+          return Object.assign({}, q, {
+            id: q.id || (qIdx + 1),
+            title: q.title || q.context || '',
+            context: q.context || q.title || '',
+            items,
+            explanation: combinedExp,
+            explain: combinedExp
+          });
+        });
         activeSAQuestions = (exam.saQuestions || []).map(q => {
           const std = getQuestionCorrectAnswer(q);
           return { ...q, correctAnswer: std, answer: std };
         });
+        window.activeLesson = activeLesson;
+        window.activeTFQuestions = activeTFQuestions;
+        window.activeSAQuestions = activeSAQuestions;
+        window.essayAnswers = {};
+        window.essayGrades = {};
+        window.__LAST_EXAM_SUBMISSION_RECORD__ = null;
 
         chapterExamState.submitted = false;
         chapterExamState.mcqAnswers = {};
         demoState.mcqIndex = 0;
         currentTFIndex = 0;
         currentSAIndex = 0;
+        currentEssayIndex = 0;
+        window.currentEssayIndex = 0;
         tfAnswers = {};
         saAnswers = {};
         saScores = {};
@@ -22744,6 +22809,7 @@
         regModal.style.setProperty('display', 'none', 'important');
       }
 
+      document.body.classList.remove('sgk-focus-active');
       document.body.classList.add('exam-fullscreen-active');
 
       const appHeader = document.querySelector('header');
@@ -34835,6 +34901,7 @@ QUY TẮC BẮT BUỘC:
       });
 
       // Cập nhật giao diện nút tab Exam Sub-nav
+      const hasEssayInExam = Boolean(activeLesson && Array.isArray(activeLesson.essayQuestions) && activeLesson.essayQuestions.length > 0);
       const examTabBtns = [
         { key: 'mcq', el: document.getElementById('exam-tab-btn-mcq') },
         { key: 'tf', el: document.getElementById('exam-tab-btn-tf') },
@@ -34843,10 +34910,14 @@ QUY TẮC BẮT BUỘC:
       ];
       examTabBtns.forEach(t => {
         if (t.el) {
+          if (t.key === 'essay' && !hasEssayInExam) {
+            t.el.className = 'hidden py-1.5 px-2.5 sm:px-3 rounded-xl font-bold text-xs sm:text-sm items-center justify-center gap-1.5 transition active:scale-95 text-indigo-200 hover:text-white hover:bg-white/10 cursor-pointer whitespace-nowrap';
+            return;
+          }
           if (t.key === tab) {
-            t.el.className = 'flex-1 py-1.5 sm:py-2 px-2 rounded-xl font-bold text-xs sm:text-[12pt] flex items-center justify-center gap-1.5 transition active:scale-95 bg-white text-indigo-950 shadow-sm cursor-pointer whitespace-nowrap';
+            t.el.className = 'py-1.5 px-2.5 sm:px-3 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition active:scale-95 bg-white text-indigo-950 shadow-sm cursor-pointer whitespace-nowrap';
           } else {
-            t.el.className = 'flex-1 py-1.5 sm:py-2 px-2 rounded-xl font-bold text-xs sm:text-[12pt] flex items-center justify-center gap-1.5 transition active:scale-95 text-indigo-200 hover:text-white hover:bg-white/10 cursor-pointer whitespace-nowrap';
+            t.el.className = 'py-1.5 px-2.5 sm:px-3 rounded-xl font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition active:scale-95 text-indigo-200 hover:text-white hover:bg-white/10 cursor-pointer whitespace-nowrap';
           }
         }
       });
@@ -34983,6 +35054,9 @@ QUY TẮC BẮT BUỘC:
     window.saveChapterReviewSA = saveChapterReviewSA;
 
     function submitChapterReviewExam(force = false) {
+      if (typeof window.__UPGRADED_SUBMIT_EXAM__ === 'function') {
+        return window.__UPGRADED_SUBMIT_EXAM__(force);
+      }
       if (!activeLesson || !activeLesson.isChapterReview) return;
 
       const curSec = (activeLesson.sections && activeLesson.sections[0]) ? activeLesson.sections[0] : null;
@@ -37124,6 +37198,9 @@ ${activeLesson.lessonTitle}
     // RENDER PHẦN 4: CÂU HỎI TỰ LUẬN (ĐỀ THI ĐỊNH KỲ KHỐI 10 & 11)
     // =========================================================================
     function renderEssayPanel() {
+      if (typeof window.__UPGRADED_RENDER_ESSAY__ === 'function') {
+        return window.__UPGRADED_RENDER_ESSAY__();
+      }
       const container = document.getElementById('panel-essay');
       if (!container) return;
 
@@ -42650,10 +42727,20 @@ function renderSAPanel() {
       });
     }
 
-    // Bridge state cho các module nâng cấp (study_flow_upgrade.js, flipped_classroom.js)
+    // Expose PERIODIC_EXAMS_DB & startPeriodicExam cho Lớp học Đảo ngược
+    window.PERIODIC_EXAMS_DB = PERIODIC_EXAMS_DB;
+    window.startPeriodicExam = startPeriodicExam;
+
+    // Bridge state cho các module nâng cấp (study_flow_upgrade.js, flipped_classroom.js, exam_essay_grader.js)
     window.__APP_BRIDGE__ = {
       getActiveLesson: () => activeLesson,
       setActiveLesson: (v) => { activeLesson = v; window.activeLesson = v; },
+      getActiveTFQuestions: () => activeTFQuestions,
+      getActiveSAQuestions: () => activeSAQuestions,
+      getChapterExamState: () => chapterExamState,
+      getTfAnswers: () => tfAnswers,
+      getSaAnswers: () => saAnswers,
+      getSaScores: () => saScores,
       getDemoState: () => demoState,
       getDemoProgress: () => demoProgress,
       getInteractionMetrics: () => interactionMetrics,
@@ -42669,6 +42756,9 @@ function renderSAPanel() {
     // Auto init on load & ensure full math rendering across desktop & mobile
     function initApp() {
       try {
+        if (typeof window.initExamEssayGrader === 'function') {
+          window.initExamEssayGrader();
+        }
         if (typeof window.initFlippedClassroom === 'function') {
           window.initFlippedClassroom();
         }
