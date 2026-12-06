@@ -8,6 +8,9 @@ node_modules/
 
 _video_temp/
 temp_audio_*/
+content_batches/_full_dump.json
+content_batches/context/
+content_batches/output/
 public/*
 !public/js/
 !public/src/

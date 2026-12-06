@@ -1,0 +1,13 @@
+# Exclude internal build/authoring scripts & temp dumps from Vercel deployment
+.git
+.gitignore
+content_batches/
+scripts_text/
+_video_temp/
+temp_audio_*/
+*.py
+*.pyc
+__pycache__/
+*.bat
+*.zip
+*.log
